@@ -1718,7 +1718,11 @@
   }
 
   function buildSheet(m, r) {
-    var measured = PLAYERS.every(function (pid) {
+    /* The round is measured if the LEDGER produced anything for it. Requiring
+       both players to have credit was wrong once 4v5 rounds started counting:
+       in a round one of them sat out, the other still played it and still has
+       real numbers, and hiding the whole band threw those away. */
+    var measured = PLAYERS.some(function (pid) {
       return r.p[pid] && typeof r.p[pid].rw === "number";
     });
     var table = el("table", "sheet");
@@ -1746,6 +1750,7 @@
     if (measured) {
       var axisMax = 0;
       PLAYERS.forEach(function (pid) {
+        if (typeof r.p[pid].rw !== "number") return;
         ["kc", "dd", "pl", "df", "ra", "rc", "rw"].forEach(function (k) {
           var v = r.p[pid][k];
           if (typeof v === "number") axisMax = Math.max(axisMax, Math.abs(v));
@@ -1757,7 +1762,18 @@
 
       var sgn = function (k) {
         return function (pid) {
-          return valueCell(r.p[pid][k], { spec: { dec: 4, sign: true }, signed: true, scale: axisMax });
+          var pr = r.p[pid];
+          if (typeof pr.rw !== "number") {
+            /* present in the lobby's scoreboard, absent from the round */
+            var td = el("td", "val");
+            var dash = el("span", "v dim", "—");
+            dash.title = SHORT[pid] + " was not playing this round, so the ledger " +
+              "credits them nothing. A 0.0000 here would say they were present " +
+              "and did nothing.";
+            td.appendChild(dash);
+            return td;
+          }
+          return valueCell(pr[k], { spec: { dec: 4, sign: true }, signed: true, scale: axisMax });
         };
       };
       tb.appendChild(sheetRow(null, "Kill credit", "kc_r", PLAYERS.map(sgn("kc"))));
