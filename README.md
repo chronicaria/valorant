@@ -9,12 +9,13 @@ something to `fetch`, so it works opened straight off disk.
 
 ## What it shows
 
-**Cohort.** A cumulative walk of RWPA over every round in play order, with the 95% intervals drawn
-in the right-hand gutter on the same vertical scale — they are wider than the whole path either
-line traces, which is the single most important fact about this dataset. Then per-player totals
-with their intervals, a credit-type waterfall showing that each total is the residue of about forty
-units of churn either way, and a forest plot of every estimand under all three eligibility
-scenarios.
+**Cohort.** A cumulative walk of RWPA over every round in play order, scaled to the data's own
+range so the variation reads. Then a round-disposition bar, per-player totals with their 95%
+intervals, a credit-type waterfall showing that each total is the residue of about forty units of
+churn either way, and a forest plot of every estimand under all three eligibility scenarios — which
+is where the intervals live, in the per-100 units everything else on the page is quoted in. The
+single most important fact about this dataset is visible there: every interval that matters
+includes zero except the two players taken together.
 
 **Match.** Per-player summary, a per-round bar panel for each player against their own zero line,
 and a round ledger.
