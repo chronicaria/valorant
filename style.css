@@ -1,0 +1,1089 @@
+/* ============================================================================
+   style.css — the ONE stylesheet for the Martin & SN0RLAX RWPA dashboard.
+   No framework, no build step, no inline <style> anywhere. Every colour, size
+   and space comes from a token below so the two themes can never drift apart.
+
+   ANTI-DRIFT RULES, stated so a later edit cannot quietly break them:
+
+   1. CONTRAST FLOOR. Every token that carries TEXT clears 4.5:1 against the
+      worst surface it can land on, and that surface is --panel-3 in BOTH
+      themes: it is the table row-hover plate, so any cell ink meets it the
+      moment a cursor crosses the row. Measuring against --panel alone is what
+      hides misses. Marks (chart strokes, hairlines) are held to 3:1 against
+      what they composite onto. The check lives beside this file as
+      contrast.py — re-run it if you touch a colour.
+
+   2. SIGN IS A COLOUR; PLAYER IS A HUE. Two palettes, never mixed.
+      Green/red (--pos/--neg) only ever means the direction a probability
+      moved. Amber/cyan (--martin/--snorlax) only ever means which of the two
+      people it belongs to, and appears as a rule under a column header --
+      never on a number. --win/--loss keep their own single job, the win/loss
+      result chip. No cell carries two of these.
+
+      Sign colour is confined to RWPA values and to the PROBABILITY band of
+      the round sheet. It never touches a name, a neutral count (kills,
+      damage, credits), or a zero -- a zero is --faint, because painting it
+      would colour the ABSENCE of an event. Across the 682 measured
+      player-rounds kill credit is positive 420 / zero 262 / never negative,
+      and death debit is negative 444 / zero 238 / never positive: on every
+      posted-credit row the colour is already determined by the row label
+      beside it, so it carries no comparative information.
+
+      COLOUR IS NEVER THE ONLY CHANNEL AND MAY NOT BE MADE SO. Sign is
+      carried three times: a leading +/- glyph, direction from a zero rule,
+      and colour. That is measured, not decorative -- run contrast.py: under
+      simulated protanopia --pos and --neg separate by a luminance ratio of
+      1.55 in dark, and under deuteranopia the lighter of the two INVERTS
+      between themes, so "darker = worse" is not learnable. Do not remove the
+      glyph or the direction as redundant.
+
+   3. PLAYER HUE IS AMBER vs CYAN. That pair sits on the blue-yellow axis,
+      which is the axis both common forms of colour blindness preserve. The
+      two hues are deliberately close in LUMINANCE, so hue is never the only
+      channel: player is also encoded by position (above/below the axis) and
+      by column. Do not "fix" the luminance by making one player brighter.
+
+   4. HAIRLINES, NOT SHADOWS. Structure is 1px borders. Radii stay 0-3px.
+      There is exactly one hover transition, .18s ease.
+
+   5. TABULAR NUMERALS EVERYWHERE A NUMBER APPEARS.
+
+   6. TYPE ROLES ARE QUARANTINED. --display never touches a number, a player
+      tag or a table header, and is never set below --fs-4. --mono owns every
+      number, label and timestamp. --body carries prose and row labels.
+      Any future body face must be checked for whether its `tnum` lookup
+      touches punctuation, because rule 5 sets font-variant-numeric globally:
+      Schibsted Grotesk's tnum inflates the full stop 574 -> 1300 units, which
+      is why the display selectors below set font-variant-numeric: normal.
+
+   7. NO CELL'S RENDERING IS EVER A FUNCTION OF THE OTHER PLAYER'S VALUE.
+      meta.gate.rank_players is false. Magnitude bars scale to a cached corpus
+      p95, never to max(martin, snorlax) -- head-to-head normalisation would
+      pin the larger value to a full bar on every row and manufacture 17
+      matches of blowouts.
+   ========================================================================== */
+
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400..600;1,400&family=Schibsted+Grotesk:ital,wght@0,500..700;1,600&display=swap');
+
+/* ---- Tokens ---------------------------------------------------------------- */
+:root {
+  /* dark is the default: this is a night-games dataset */
+  --bg: #0a0f16;
+  --panel: #101923;
+  --panel-2: #0d151e;
+  --panel-3: #182430;      /* row hover — the binding surface for the text floor */
+  --line: #243444;
+  --line-2: #18232f;
+  --text: #ece8e1;
+  --muted: #9dabb9;
+  --faint: #8695a4;
+  --accent: #ff5a67;       /* interactive ink: focus, active state, links */
+  --accent-ink: #0a0f16;
+  --martin: #eaa947;
+  --snorlax: #3fb9c9;
+  --win: #4fc48a;
+  --loss: #f0757f;
+  --pos: #66c77e;
+  --neg: #ef7560;
+  --grid: #1a2634;
+
+  /* type */
+  --display: "Schibsted Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --body: "IBM Plex Sans", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --w-body: 400;
+  --w-strong: 600;
+  --w-display: 600;
+  --fs-1: 11.5px;
+  --fs-2: 12.5px;
+  --fs-3: 14px;
+  --fs-4: 16px;
+  --fs-5: 21px;
+  --fs-6: 30px;
+  --fs-7: 40px;
+
+  /* space (4px base) */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 18px;
+  --sp-5: 28px;
+  --sp-6: 44px;
+  --sp-7: 68px;
+
+  --r: 2px;
+  --maxw: 1180px;
+}
+
+:root[data-theme="dark"] { --w-body: 380; }
+
+:root[data-theme="light"] {
+  --bg: #f4f2ed;
+  --panel: #fbfaf7;
+  --panel-2: #edeae3;
+  --panel-3: #e2ded4;      /* lightest light surface — binding case for this theme */
+  --line: #d3cdc1;
+  --line-2: #e6e2d9;
+  --text: #16202b;
+  --muted: #4c5763;
+  --faint: #515c69;
+  --accent: #c31229;
+  --accent-ink: #fbfaf7;
+  --martin: #7c5007;
+  --snorlax: #0a6070;
+  --win: #136a41;
+  --loss: #bb2731;
+  --pos: #106a32;
+  --neg: #ad3424;
+  --grid: #e0dbd0;
+}
+
+/* ---- Base ------------------------------------------------------------------ */
+* { box-sizing: border-box; }
+
+html, body { margin: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--body);
+  font-size: var(--fs-3);
+  line-height: 1.6;
+  font-weight: var(--w-body);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tuned for a serif on a near-black ground. On a sans at 12.5px in the light
+   theme it thins stems and makes --faint read weaker than its measured ratio. */
+:root[data-theme="dark"] body { -webkit-font-smoothing: antialiased; }
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { color: var(--text); }
+
+button { font: inherit; }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  background: var(--panel);
+  color: var(--text);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--accent);
+  z-index: 100;
+}
+.skip-link:focus { left: var(--sp-3); top: var(--sp-3); }
+
+/* every number, label and timestamp is mono — the instrument voice */
+.num, th, .lab, .eyebrow, .chip, .stat-v, time { font-family: var(--mono); }
+
+/* Rule 6. The display face is the only one with a `tnum` lookup, and its tnum
+   inflates the full stop 574 -> 1300 units. The masthead sentence ends in a
+   period, so the global tabular-nums from `body` has to be switched off
+   wherever --display is set. */
+.brand, .masthead h1, .section-head h2, .match-head h1 { font-variant-numeric: normal; }
+
+.lab {
+  font-size: var(--fs-1);
+  font-weight: 600;
+  letter-spacing: .11em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.eyebrow {
+  font-size: var(--fs-1);
+  font-weight: 600;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+  color: var(--faint);
+  margin: 0 0 var(--sp-3);
+}
+
+/* ---- Chrome ---------------------------------------------------------------- */
+.site-header {
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-2);
+  position: sticky;
+  top: 0;
+  z-index: 50;
+}
+
+.header-inner {
+  max-width: var(--maxw);
+  margin: 0 auto;
+  padding: 0 var(--sp-4);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  min-height: 54px;
+}
+
+.brand {
+  font-family: var(--display);
+  font-size: var(--fs-4);
+  font-weight: 700;
+  letter-spacing: -.01em;
+  margin: 0;
+  white-space: nowrap;
+}
+.brand em { font-style: normal; color: var(--accent); }
+
+.header-meta {
+  font-family: var(--mono);
+  font-size: var(--fs-1);
+  color: var(--faint);
+  letter-spacing: .06em;
+  margin: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.theme-toggle {
+  background: none;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-2);
+  line-height: 1;
+  padding: 7px 10px;
+  border-radius: var(--r);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color .18s ease, border-color .18s ease;
+}
+.theme-toggle:hover { color: var(--text); border-color: var(--accent); }
+
+.shell {
+  max-width: var(--maxw);
+  margin: 0 auto;
+  padding: var(--sp-6) var(--sp-4) var(--sp-7);
+}
+
+/* ---- Masthead -------------------------------------------------------------- */
+.masthead { max-width: 760px; }
+
+.masthead h1 {
+  font-family: var(--display);
+  font-size: var(--fs-7);
+  font-weight: 600;
+  line-height: 1.08;
+  letter-spacing: -.02em;
+  margin: 0 0 var(--sp-3);
+}
+.masthead h1 em { font-style: italic; }
+
+.standfirst {
+  font-size: var(--fs-4);
+  color: var(--muted);
+  margin: 0;
+  line-height: 1.55;
+}
+
+.section-head {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: var(--sp-2);
+  margin: var(--sp-7) 0 var(--sp-4);
+}
+.section-head .note { margin-top: var(--sp-1); }
+.section-head h2 {
+  font-family: var(--display);
+  font-size: var(--fs-5);
+  font-weight: var(--w-display);
+  margin: 0;
+  letter-spacing: -.015em;
+}
+.section-head .note { margin: 0; }
+
+.note {
+  color: var(--faint);
+  font-size: var(--fs-2);
+  line-height: 1.65;
+  max-width: 72ch;
+  margin: var(--sp-3) 0 0;
+}
+.note strong { color: var(--muted); font-weight: 600; }
+
+/* ---- The walk (signature) -------------------------------------------------- */
+/* Cumulative RWPA across every round of the cohort, in order. The point of the
+   picture is the wander: two lines that cross, separate and converge, ending a
+   fraction of a round apart. The interval bracket at the right edge is drawn at
+   the same scale on purpose — it swallows both endpoints. */
+.walk {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: var(--r);
+  padding: var(--sp-4) var(--sp-4) var(--sp-3);
+  margin-top: var(--sp-5);
+  position: relative;
+}
+
+.walk-figure { width: 100%; height: auto; display: block; overflow: visible; }
+
+.walk-axis { stroke: var(--line); stroke-width: 1; }
+.walk-grid { stroke: var(--grid); stroke-width: 1; }
+.walk-sep { stroke: var(--line-2); stroke-width: 1; }
+.walk-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.walk-line.m { stroke: var(--martin); }
+.walk-line.s { stroke: var(--snorlax); }
+.walk-band { opacity: .16; }
+.walk-band.m { fill: var(--martin); }
+.walk-band.s { fill: var(--snorlax); }
+.walk-tick {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  fill: var(--faint);
+}
+.walk-end {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+.walk-end.m { fill: var(--martin); }
+.walk-end.s { fill: var(--snorlax); }
+.walk-hit { fill: transparent; cursor: pointer; }
+.walk-cursor { stroke: var(--accent); stroke-width: 1; opacity: 0; }
+.walk.is-live .walk-cursor { opacity: 1; }
+
+.walk-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+  align-items: center;
+  margin-top: var(--sp-3);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--line-2);
+  font-family: var(--mono);
+  font-size: var(--fs-2);
+  color: var(--muted);
+}
+.swatch {
+  display: inline-block;
+  width: 22px;
+  height: 3px;
+  vertical-align: middle;
+  margin-right: 7px;
+}
+.swatch.m { background: var(--martin); }
+.swatch.s { background: var(--snorlax); }
+
+/* readout that follows the pointer along the walk */
+.walk-readout {
+  position: absolute;
+  top: var(--sp-3);
+  right: var(--sp-4);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: var(--sp-2) var(--sp-3);
+  font-family: var(--mono);
+  font-size: var(--fs-2);
+  color: var(--muted);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .18s ease;
+  max-width: 260px;
+}
+.walk.is-live .walk-readout { opacity: 1; }
+.walk-readout b { color: var(--text); font-weight: 600; display: block; }
+
+/* ---- Verdict --------------------------------------------------------------- */
+/* exactly two columns: this page always compares exactly two people, so
+   auto-fit would be an abstraction over a number that cannot change */
+.verdict {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-4);
+  margin-top: var(--sp-5);
+}
+@media (max-width: 720px) { .verdict { grid-template-columns: 1fr; } }
+
+.card {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: var(--r);
+  padding: var(--sp-4);
+}
+.card.m { border-top: 2px solid var(--martin); }
+.card.s { border-top: 2px solid var(--snorlax); }
+
+/* player names keep their own capitalisation — SN0RLAX and MartinLutherKing
+   are how these two write their names, and uppercasing a Riot tag mangles it */
+.card h3 {
+  font-family: var(--mono);
+  font-size: var(--fs-3);
+  font-weight: 600;
+  letter-spacing: .02em;
+  margin: 0 0 var(--sp-3);
+  color: var(--muted);
+}
+.card.m h3 { color: var(--martin); }
+.card.s h3 { color: var(--snorlax); }
+
+.big {
+  font-family: var(--mono);
+  font-size: var(--fs-6);
+  font-weight: 600;
+  letter-spacing: -.01em;
+  line-height: 1.1;
+  display: block;
+}
+.big-sub {
+  font-family: var(--mono);
+  font-size: var(--fs-2);
+  color: var(--faint);
+  display: block;
+  margin-top: var(--sp-1);
+}
+
+.statline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
+  margin-top: var(--sp-3);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--line-2);
+}
+.stat { display: flex; flex-direction: column; gap: 1px; }
+.stat-k {
+  font-family: var(--mono);
+  font-size: var(--fs-1);
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.stat-v { font-size: var(--fs-3); font-weight: 500; }
+
+/* interval bar: the honest bit. A rule from ci-low to ci-high with the point
+   estimate marked, drawn over a zero line. If the bar straddles zero, it looks
+   like it straddles zero. */
+.ci { margin-top: var(--sp-3); }
+.ci-bar {
+  position: relative;
+  height: 26px;
+  border-left: 1px solid var(--line-2);
+  border-right: 1px solid var(--line-2);
+}
+/* the zero rule is the whole point of this component, so it is the one line
+   here drawn in text ink rather than hairline grey */
+.ci-zero {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--muted);
+}
+.ci-zero::after {
+  content: "0";
+  position: absolute;
+  top: -3px;
+  left: 3px;
+  font-family: var(--mono);
+  font-size: var(--fs-1);
+  color: var(--faint);
+}
+/* The interval is the argument; the point estimate is the anecdote. This used
+   to be the other way round — .38 opacity on the range against a solid point. */
+.ci-range {
+  position: absolute;
+  top: 12px;
+  height: 2px;
+  background: currentColor;
+}
+.ci-point {
+  position: absolute;
+  top: 7px;
+  width: 2px;
+  height: 12px;
+  background: var(--text);
+}
+.card.m .ci { color: var(--martin); }
+.card.s .ci { color: var(--snorlax); }
+.ci-scale {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--mono);
+  font-size: var(--fs-1);
+  color: var(--faint);
+  margin-top: 2px;
+}
+
+.verdict-note {
+  grid-column: 1 / -1;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  border-radius: var(--r);
+  padding: var(--sp-4);
+}
+.verdict-note p { margin: 0; color: var(--muted); font-size: var(--fs-3); }
+.verdict-note p + p { margin-top: var(--sp-2); }
+
+/* ---- Tables ---------------------------------------------------------------- */
+/* No vertical rules, no zebra. Row hover only. */
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r); }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--panel);
+  font-variant-numeric: tabular-nums;
+}
+
+thead th {
+  font-family: var(--mono);
+  font-size: var(--fs-1);
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--faint);
+  text-align: right;
+  padding: var(--sp-3) var(--sp-3);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-2);
+  white-space: nowrap;
+  position: sticky;
+  top: 54px;
+  z-index: 10;
+}
+thead th:first-child, thead th.l { text-align: left; }
+
+/* the two player column groups get a coloured rule under the name so the eye
+   can tell whose numbers it is reading without a tinted background.
+   --grouph is measured after render and set by app.js: hardcoding the second
+   header row's sticky offset made the two rows overlap by exactly the amount
+   the guess was wrong, which is invisible until you scroll. */
+thead tr.grouprow th {
+  border-bottom: none;
+  padding-bottom: var(--sp-1);
+  text-align: center;
+  top: 54px;
+}
+thead tr.grouprow th.g-m { color: var(--martin); border-bottom: 2px solid var(--martin); }
+thead tr.grouprow th.g-s { color: var(--snorlax); border-bottom: 2px solid var(--snorlax); }
+thead tr.colrow th { top: calc(54px + var(--grouph, 35px)); }
+
+tbody td {
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--line-2);
+  text-align: right;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: var(--fs-2);
+}
+tbody td.l { text-align: left; font-family: var(--body); font-size: var(--fs-3); }
+tbody tr:last-child td { border-bottom: none; }
+tbody tr:hover td { background: var(--panel-3); }
+
+tbody tr.clickable { cursor: pointer; }
+tbody tr.clickable:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* The round ledger carries twelve columns against the match table's twelve
+   narrower ones, and its enum labels come from the payload rather than from
+   abbreviations invented here. Buy back the difference in padding rather than
+   by truncating a label into something that means slightly the wrong thing. */
+#view-match tbody td, #view-match thead th { padding-left: var(--sp-2); padding-right: var(--sp-2); }
+
+/* an excluded round is still shown — hiding it would be the lie. It is greyed,
+   its reason is in the last column, and its RWPA cells read as em dashes. */
+tbody tr.excluded td { color: var(--faint); }
+tbody tr.excluded td.l { font-style: italic; }
+
+/* Rule 2. Sign colour, and only on the things listed there. */
+.pos { color: var(--pos); }
+.neg { color: var(--neg); }
+.zero { color: var(--faint); }
+.dim { color: var(--faint); }
+
+/* Magnitude as a 2px rule along the bottom of the cell, in the SIGN colour.
+   The first attempt filled the cell background in the player's hue, which broke
+   two rules at once: it put a player hue on a number, and a filled cell reads
+   as a highlight — i.e. as the winner decoration rank_players forbids. A rule
+   under the number is a scale, not a verdict. */
+td.mag { position: relative; }
+td.mag::after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  height: 2px;
+  left: var(--mag-l, 50%);
+  width: var(--mag-w, 0%);
+  background: var(--mag-c, var(--muted));
+  border-radius: 1px;
+}
+
+/* ---- Chips ----------------------------------------------------------------- */
+.chip {
+  display: inline-block;
+  font-size: var(--fs-1);
+  font-weight: 600;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.chip.w { color: var(--win); border-color: color-mix(in srgb, var(--win) 45%, transparent); }
+.chip.l { color: var(--loss); border-color: color-mix(in srgb, var(--loss) 45%, transparent); }
+.chip.atk, .chip.def { color: var(--muted); }
+.chip.tier {
+  color: var(--faint);
+  text-transform: none;
+  letter-spacing: .02em;
+}
+
+/* tier badge: exploratory numbers are demoted on sight, not in a footnote */
+.tier-flag {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--faint);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 1px 4px;
+  margin-left: var(--sp-2);
+  vertical-align: 2px;
+}
+
+/* ---- Match view ------------------------------------------------------------ */
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-family: var(--mono);
+  font-size: var(--fs-2);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  margin-bottom: var(--sp-4);
+  transition: color .18s ease;
+}
+.back:hover { color: var(--accent); }
+
+.match-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-3) var(--sp-5);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: var(--sp-4);
+}
+.match-head h1 {
+  font-family: var(--display);
+  font-size: var(--fs-6);
+  font-weight: 600;
+  margin: 0;
+  letter-spacing: -.015em;
+}
+.match-score {
+  font-family: var(--mono);
+  font-size: var(--fs-6);
+  font-weight: 600;
+  letter-spacing: -.02em;
+}
+.match-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
+  font-family: var(--mono);
+  font-size: var(--fs-2);
+  color: var(--faint);
+}
+
+.match-nav {
+  display: flex;
+  gap: var(--sp-2);
+  margin-top: var(--sp-4);
+  flex-wrap: wrap;
+}
+.match-nav button {
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-2);
+  padding: 5px 9px;
+  cursor: pointer;
+  transition: color .18s ease, border-color .18s ease;
+}
+.match-nav button:hover { color: var(--text); border-color: var(--accent); }
+.match-nav button[disabled] { opacity: .4; cursor: default; }
+.match-nav button[disabled]:hover { color: var(--muted); border-color: var(--line); }
+
+/* per-round mirrored bars — the walk motif at match scale */
+.strip {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: var(--r);
+  padding: var(--sp-4);
+  margin-top: var(--sp-4);
+}
+.strip-figure { width: 100%; height: auto; display: block; }
+.strip-bar.m { fill: var(--martin); }
+.strip-bar.s { fill: var(--snorlax); }
+/* a bar that lost the team probability is hollowed, not recoloured — same
+   player, same hue, opposite direction. Solid fill is reserved for gains. */
+.strip-bar.out { fill-opacity: .22; stroke-width: 1.25; }
+.strip-bar.m.out { stroke: var(--martin); }
+.strip-bar.s.out { stroke: var(--snorlax); }
+.strip-axis { stroke: var(--line); stroke-width: 1; }
+.strip-tick { font-family: var(--mono); font-size: 9.5px; fill: var(--faint); }
+.strip-col { cursor: pointer; }
+.strip-col:hover .strip-hit { fill: var(--panel-3); }
+.strip-hit { fill: transparent; }
+
+/* ---- Beyond the headline --------------------------------------------------- */
+/* Deliberately quieter than the headline blocks: no card border, smaller type,
+   muted heading. Visual weight is the honest signal for "this is a diagnostic,
+   not a result", and it costs nothing to read once you want it. */
+.layer { margin-top: var(--sp-5); }
+.layer h3 {
+  font-family: var(--mono);
+  font-size: var(--fs-2);
+  font-weight: 600;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 var(--sp-2);
+}
+.layer .note { margin: 0 0 var(--sp-3); }
+.layer table { background: var(--panel-2); }
+.layer tbody td, .layer thead th { font-size: var(--fs-2); }
+/* these tables are three or four rows long — a sticky header has nothing to
+   stay useful for and instead parks itself in the middle of the body */
+.layer thead th { position: static; }
+
+.layer.rejected {
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  border-radius: var(--r);
+  padding: var(--sp-4);
+}
+.layer.rejected h3 { color: var(--faint); }
+.layer.rejected .note { margin: 0; }
+.layer.rejected code {
+  font-family: var(--mono);
+  color: var(--muted);
+}
+
+/* the caveat and tier markers sit inside table headers, so they must not
+   inherit the header's letter-spacing or they drift off the cell */
+.tier-flag { letter-spacing: .06em; cursor: help; }
+
+/* ---- Method ---------------------------------------------------------------- */
+.method {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--sp-4) var(--sp-5);
+  margin-top: var(--sp-4);
+}
+.method h3 {
+  font-family: var(--mono);
+  font-size: var(--fs-1);
+  font-weight: 600;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--faint);
+  margin: 0 0 var(--sp-2);
+}
+.method p { margin: 0 0 var(--sp-2); color: var(--muted); font-size: var(--fs-3); }
+.method p:last-child { margin-bottom: 0; }
+
+.foot {
+  margin-top: var(--sp-7);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+  color: var(--faint);
+  font-size: var(--fs-2);
+  line-height: 1.7;
+}
+.foot code {
+  font-family: var(--mono);
+  font-size: .94em;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+/* ---- View switching -------------------------------------------------------- */
+[hidden] { display: none !important; }
+
+/* ---- Responsive ------------------------------------------------------------ */
+@media (max-width: 860px) {
+  :root { --fs-7: 29px; --fs-6: 24px; }
+  .header-meta { display: none; }
+  thead th { position: static; }
+  thead tr.colrow th { top: auto; }
+  .shell { padding-top: var(--sp-5); }
+}
+
+@media (max-width: 640px) {
+  .section-head { display: block; }
+  .section-head .note { margin-top: var(--sp-1); }
+  .walk { padding: var(--sp-3); }
+  .match-head { gap: var(--sp-2); }
+}
+
+@media (max-width: 560px) {
+  .shell { padding-left: var(--sp-3); padding-right: var(--sp-3); }
+  .header-inner { padding: 0 var(--sp-3); }
+  .match-score { font-size: var(--fs-5); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+
+@media print {
+  .site-header, .theme-toggle, .back, .match-nav { display: none; }
+  body { background: #fff; color: #000; }
+  .table-wrap { overflow: visible; border: none; }
+}
+
+
+/* ---- The round sheet ------------------------------------------------------- */
+/* One table, metric rows, one column per player. The row set is the UNION over
+   both players — see the invariant in app.js. Its predecessor built each side's
+   rows independently, so the two lists diverged in length on 223 of 376 rounds
+   and line N on the left was not line N on the right. It was not hard to
+   compare; it was not comparable. */
+/* table-layout: fixed is load-bearing, not a preference. A nested auto-layout
+   table inside a colspan cell contributes its min-content width to the PARENT
+   table's column sizing, and the global `tbody td { white-space: nowrap }`
+   makes that min-content the full unwrapped label — which dragged the round
+   ledger out to 2250px inside a 1270px container and pushed both value columns
+   off-screen. Fixed layout plus wrapping caps the contribution. */
+.sheet {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  background: var(--panel-2);
+}
+.sheet td, .sheet th { white-space: normal; }
+.sheet td.val, .sheet .v { white-space: nowrap; }
+
+.sheet caption {
+  caption-side: top;
+  text-align: left;
+  padding: 0 0 var(--sp-3);
+  color: var(--muted);
+  font-size: var(--fs-2);
+}
+.sheet caption b { color: var(--text); font-weight: var(--w-strong); }
+
+.sheet th, .sheet td {
+  padding: 5px var(--sp-3);
+  border-bottom: 1px solid var(--line-2);
+  vertical-align: baseline;
+}
+
+/* band header: full-width rowgroup label with its axis caption trailing */
+.sheet tr.band th {
+  font-family: var(--mono);
+  font-size: var(--fs-1);
+  font-weight: 600;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--faint);
+  text-align: left;
+  background: none;
+  border-bottom: 1px solid var(--line);
+  padding-top: var(--sp-4);
+  position: static;
+}
+.sheet tr.band:first-child th { padding-top: 0; }
+.sheet tr.band .axis {
+  float: right;
+  font-weight: 400;
+  letter-spacing: .04em;
+  text-transform: none;
+  color: var(--faint);
+}
+
+/* column headers carry the player, by a hue rule and nothing else */
+.sheet thead th { background: none; border-bottom: none; position: static; }
+.sheet thead th.p-m, .sheet thead th.p-s {
+  text-align: right;
+  font-size: var(--fs-1);
+  letter-spacing: .06em;
+  padding-bottom: var(--sp-1);
+}
+.sheet thead th.p-m { color: var(--martin); border-bottom: 2px solid var(--martin); }
+.sheet thead th.p-s { color: var(--snorlax); border-bottom: 2px solid var(--snorlax); }
+
+.sheet td.metric {
+  font-family: var(--body);
+  font-size: var(--fs-3);
+  color: var(--muted);
+  text-align: left;
+  width: 34%;
+}
+.sheet td.metric .at { color: var(--faint); font-size: var(--fs-2); }
+
+/* value cell: fixed-width number slot, then the track. The number never moves
+   when the bar changes, which is what makes a column scannable. */
+.sheet td.val { text-align: right; white-space: nowrap; width: 33%; }
+.sheet .v {
+  font-family: var(--mono);
+  font-size: var(--fs-2);
+  display: inline-block;
+  min-width: 6.2em;
+  text-align: right;
+}
+.sheet .track {
+  display: inline-block;
+  position: relative;
+  width: 96px;
+  height: 9px;
+  margin-left: var(--sp-2);
+  vertical-align: middle;
+}
+.sheet .track i { position: absolute; top: 1px; height: 7px; border-radius: 1px; }
+.sheet .track i.pos { background: var(--pos); }
+.sheet .track i.neg { background: var(--neg); }
+.sheet .track i.plain { background: var(--muted); opacity: .55; }
+/* the zero rule each column draws at its own centre */
+.sheet .track.signed::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -1px;
+  bottom: -1px;
+  width: 1px;
+  background: var(--line);
+}
+/* a value past the cached corpus p95 clamps, and says so */
+.sheet .track i.over::after {
+  content: "";
+  position: absolute;
+  right: -3px;
+  top: -1px;
+  bottom: -1px;
+  width: 2px;
+  background: var(--faint);
+}
+
+.sheet tr.rule-sum td { border-top: 1px solid var(--line); }
+.sheet tr.rule-total td { border-top: 2px solid var(--line); }
+.sheet tr.total td, .sheet tr.total .v { font-weight: var(--w-strong); }
+.sheet tr.aside td { color: var(--faint); }
+.sheet tr.aside .metric { font-style: normal; }
+
+.sheet .notmeasured {
+  font-family: var(--body);
+  font-size: var(--fs-3);
+  color: var(--muted);
+  line-height: 1.6;
+}
+.sheet .notmeasured b { color: var(--text); font-weight: var(--w-strong); }
+.sheet .notmeasured code {
+  font-family: var(--mono);
+  font-size: var(--fs-2);
+  color: var(--faint);
+}
+
+.sheet-meta {
+  font-family: var(--body);
+  font-size: var(--fs-3);
+  color: var(--muted);
+  margin: 0 0 var(--sp-3);
+}
+.sheet-foot { color: var(--faint); font-size: var(--fs-2); margin: var(--sp-3) 0 0; }
+
+/* The sheet lives below the ledger rather than inside it — see toggleRound. */
+.sheet-host:empty { display: none; }
+.sheet-host {
+  border: 1px solid var(--line);
+  border-top: none;
+  background: var(--panel-2);
+  border-radius: 0 0 var(--r) var(--r);
+  padding: var(--sp-4);
+}
+
+tbody tr.is-open td { background: var(--panel-3); }
+tbody tr.is-open td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+
+/* the definition marker. A bare title= attribute does not exist on touch and
+   never appears on keyboard focus, which hid ~19 definitions per round on a
+   page whose stated point is shipping the dictionary with the numbers. */
+.info {
+  background: none;
+  border: none;
+  padding: 0 0 0 5px;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: var(--fs-1);
+  cursor: pointer;
+  line-height: 1;
+}
+.info:hover { color: var(--accent); }
+.info[aria-expanded="true"] { color: var(--text); }
+.def {
+  font-family: var(--body);
+  font-size: var(--fs-2);
+  color: var(--faint);
+  line-height: 1.55;
+  margin: 2px 0 0;
+  max-width: 46ch;
+}
+
+/* ---- Small figures --------------------------------------------------------- */
+.fig { margin-top: var(--sp-4); }
+.fig-title {
+  font-family: var(--mono);
+  font-size: var(--fs-1);
+  font-weight: 600;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--faint);
+  margin: 0 0 var(--sp-2);
+}
+.fig svg { display: block; width: 100%; height: auto; }
+.fig .axis-line { stroke: var(--line); stroke-width: 1; }
+.fig .zero-line { stroke: var(--muted); stroke-width: 1; }
+.fig text { font-family: var(--mono); font-size: 10.5px; fill: var(--faint); }
+.fig text.val { fill: var(--text); }
+.fig .step.pos { fill: var(--pos); }
+.fig .step.neg { fill: var(--neg); }
+.fig .net { fill: var(--text); }
+.fig .band-80 { stroke-width: 5; opacity: .85; }
+.fig .band-95 { stroke-width: 1; }
+.fig .ref-tick { stroke: var(--muted); stroke-width: 1; }
+.fig .dot-m { fill: var(--martin); }
+.fig .dot-s { fill: var(--snorlax); }
+.fig .rng-m { stroke: var(--martin); }
+.fig .rng-s { stroke: var(--snorlax); }
+
+.statline.bare { border-top: none; padding-top: 0; margin-top: 0; }
+th.sortable { cursor: pointer; }
+caption.table-note {
+  caption-side: bottom;
+  text-align: left;
+  padding: var(--sp-3);
+  color: var(--faint);
+}
+
+/* On a phone the three columns stay three columns — stacking them would undo
+   the one thing the sheet exists for. The magnitude tracks are the width hog,
+   so they go instead; the signed numbers still carry sign by glyph and colour. */
+@media (max-width: 760px) {
+  .sheet .track { display: none; }
+  .sheet .v { min-width: 0; font-size: var(--fs-1); }
+  .sheet td.metric { font-size: var(--fs-2); width: 40%; }
+  .sheet th, .sheet td { padding: 5px var(--sp-2); }
+  .sheet-host { padding: var(--sp-3); }
+}

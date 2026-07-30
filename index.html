@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RWPA · MartinLutherKing &amp; SN0RLAX</title>
+<meta name="description" content="Round win probability added for MartinLutherKing and SN0RLAX across their shared competitive Valorant cohort — every match, every round, with the intervals that decide what it means.">
+<meta name="robots" content="noindex">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("rwpa-theme")||(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark")}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="header-inner">
+    <p class="brand"><a href="#/">R<em>W</em>PA</a></p>
+    <p class="header-meta" data-header-meta>Round win probability added · shared competitive cohort</p>
+    <button class="theme-toggle" type="button">◐ light</button>
+  </div>
+</header>
+
+<main class="shell" id="main">
+
+  <!-- ====================== COHORT VIEW ====================== -->
+  <section id="view-cohort">
+
+    <div class="masthead">
+      <h1>Every round we played, and what each of us <em>did</em> to it.</h1>
+      <p class="standfirst">Round win probability added prices the situation before and after every kill,
+        plant, defuse and tick of the clock, then hands the difference to the players who caused it.
+        Below is the running total across the cohort — the whole thing as one object.</p>
+    </div>
+
+    <!-- signature: the cumulative walk -->
+    <div class="walk" data-walk>
+      <div class="walk-readout" data-walk-readout></div>
+      <svg class="walk-figure" data-walk-figure
+           role="img" aria-labelledby="walk-title walk-desc">
+        <title id="walk-title">Cumulative round win probability added across the cohort</title>
+        <desc id="walk-desc" data-walk-desc>A line per player, accumulating each round's credited probability in match order.</desc>
+      </svg>
+      <p class="walk-legend">
+        <span><i class="swatch m"></i>MartinLutherKing</span>
+        <span><i class="swatch s"></i>SN0RLAX</span>
+        <span class="dim">Vertical rules mark match boundaries. Flat segments are rounds held out of the headline.</span>
+      </p>
+    </div>
+
+    <!-- the honest comparison -->
+    <div class="section-head">
+      <h2>Cohort totals</h2>
+      <p class="note">Totals over headline-eligible rounds, with 95% intervals.</p>
+    </div>
+    <div class="verdict" data-verdict></div>
+
+    <!-- match table -->
+    <div class="section-head">
+      <h2>Matches</h2>
+      <p class="note">Pick a row for the round-by-round ledger.</p>
+    </div>
+    <div class="table-wrap">
+      <table data-match-table>
+        <caption class="lab table-note">Sorted newest first. Click a column heading to re-sort.</caption>
+      </table>
+    </div>
+
+    <!-- everything that is not the headline -->
+    <div class="section-head">
+      <h2>Diagnostics and exploratory layers</h2>
+      <p class="note">Separate models with separate denominators. They do not add up.</p>
+    </div>
+    <div data-layers></div>
+
+    <!-- method -->
+    <div class="section-head">
+      <h2>How to read this</h2>
+    </div>
+    <div class="method">
+      <div>
+        <h3>Action</h3>
+        <p>A kill, assist, death, plant or defuse moves the round's win probability. The acting team's
+          gain is split between killer and assistants; the full loss is charged to the victim. That
+          signed amount is action RWPA.</p>
+      </div>
+      <div>
+        <h3>Clock</h3>
+        <p>Between events the state still ages — pre-plant time favours defenders, post-plant time
+          favours attackers. That drift is divided among the players alive to see it. It records who was
+          present while the state changed. It is <strong>not</strong> a measure of positioning,
+          survival or passivity.</p>
+      </div>
+      <div>
+        <h3>What it is not</h3>
+        <p>Not a skill rating and not causal. The state model never sees player identity, and every
+          match is scored by a model trained without it. Two players on the same team share every round
+          here — this is a ledger of a partnership, not a duel.</p>
+      </div>
+      <div>
+        <h3>Held-out rounds</h3>
+        <p>Rounds touched by inactivity, a received penalty, spawn-camping or a surrender are kept
+          visible but excluded from the headline. They are greyed with their reason, because deleting
+          them from the page would be the actual dishonesty.</p>
+      </div>
+    </div>
+
+    <p class="foot" data-provenance></p>
+
+  </section>
+
+  <!-- ====================== MATCH VIEW ====================== -->
+  <section id="view-match" hidden>
+    <button class="back" type="button" data-back>&larr; All matches</button>
+    <div data-match-body></div>
+  </section>
+
+</main>
+
+<noscript>
+  <p class="note" style="max-width:60ch;margin:24px auto">This dashboard renders its tables and figures
+  from a local data file with JavaScript. Enable it, or read the underlying CSVs in
+  <code>data/model_suite_release_2026-07-27_v3/</code>.</p>
+</noscript>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
