@@ -280,12 +280,7 @@ button { font: inherit; }
 }
 .masthead h1 em { font-style: italic; }
 
-.standfirst {
-  font-size: var(--fs-4);
-  color: var(--muted);
-  margin: 0;
-  line-height: 1.55;
-}
+/* The standfirst is gone. It described the walk 40px above the walk. */
 
 .section-head {
   border-bottom: 1px solid var(--line);
@@ -373,6 +368,23 @@ button { font: inherit; }
 }
 .swatch.m { background: var(--martin); }
 .swatch.s { background: var(--snorlax); }
+/* Marks that are not people and not directions: a boundary rule, an unscorable
+   span, a degraded-round tick, a disposition segment. All neutral, per rule 2. */
+.swatch.rule { width: 2px; height: 13px; background: var(--line-2); margin-right: 9px; }
+.swatch.tick { height: 2px; background: var(--line); }
+.swatch.block { height: 11px; background: var(--muted); }
+.swatch.block.dim { opacity: .45; }
+.swatch.hatch {
+  height: 11px;
+  background-color: var(--line-2);
+  background-image: repeating-linear-gradient(45deg, var(--line) 0 2px, transparent 2px 5px);
+}
+.swatch.reg-descriptive { opacity: .62; }
+.swatch.reg-exploratory { opacity: .38; }
+.swatch.reg-rejected {
+  background-color: var(--line-2);
+  background-image: repeating-linear-gradient(45deg, var(--line) 0 2px, transparent 2px 5px);
+}
 
 /* readout that follows the pointer along the walk */
 .walk-readout {
@@ -548,10 +560,19 @@ thead th {
   border-bottom: 1px solid var(--line);
   background: var(--panel-2);
   white-space: nowrap;
-  position: sticky;
-  top: 54px;
-  z-index: 10;
 }
+/* No sticky header. .table-wrap sets overflow-x: auto, which makes it the
+   containing block for stickiness — so `top: 54px` did not hold the header
+   under the site header, it pushed the header DOWN 54px from its natural
+   position and painted it on top of round 1. The second header row, offset
+   further, covered part of round 2 as well.
+   It hid the first row of every round ledger on the site, and it survived
+   three rounds of measurement because the offset lands on the <th> cells while
+   getBoundingClientRect() on the <tr> still reports the unmoved row box: the
+   rows never overlapped, the cells did. elementFromPoint over row 1 returned
+   the header <th>, which is what finally showed it.
+   These tables run to 30 rows. A sticky header was never worth a bug that
+   deletes a row, so it is gone rather than re-offset. */
 thead th:first-child, thead th.l { text-align: left; }
 
 /* the two player column groups get a coloured rule under the name so the eye
@@ -563,11 +584,9 @@ thead tr.grouprow th {
   border-bottom: none;
   padding-bottom: var(--sp-1);
   text-align: center;
-  top: 54px;
 }
 thead tr.grouprow th.g-m { color: var(--martin); border-bottom: 2px solid var(--martin); }
 thead tr.grouprow th.g-s { color: var(--snorlax); border-bottom: 2px solid var(--snorlax); }
-thead tr.colrow th { top: calc(54px + var(--grouph, 35px)); }
 
 tbody td {
   padding: var(--sp-2) var(--sp-3);
@@ -742,6 +761,10 @@ td.mag::after {
 .strip-bar.m.out { stroke: var(--martin); }
 .strip-bar.s.out { stroke: var(--snorlax); }
 .strip-axis { stroke: var(--line); stroke-width: 1; }
+/* a scored four-versus-five: a 2px tick under the column baseline and nothing
+   else. The round happened and was priced, so the bar is drawn at full
+   strength — this mark is provenance, never a discount. */
+.strip-degraded { fill: var(--line); }
 .strip-tick { font-family: var(--mono); font-size: 9.5px; fill: var(--faint); }
 .strip-col { cursor: pointer; }
 .strip-col:hover .strip-hit { fill: var(--panel-3); }
@@ -764,9 +787,6 @@ td.mag::after {
 .layer .note { margin: 0 0 var(--sp-3); }
 .layer table { background: var(--panel-2); }
 .layer tbody td, .layer thead th { font-size: var(--fs-2); }
-/* these tables are three or four rows long — a sticky header has nothing to
-   stay useful for and instead parks itself in the middle of the body */
-.layer thead th { position: static; }
 
 .layer.rejected {
   border: 1px solid var(--line);
@@ -785,24 +805,20 @@ td.mag::after {
    inherit the header's letter-spacing or they drift off the cell */
 .tier-flag { letter-spacing: .06em; cursor: help; }
 
-/* ---- Method ---------------------------------------------------------------- */
-.method {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: var(--sp-4) var(--sp-5);
-  margin-top: var(--sp-4);
-}
-.method h3 {
+/* The four "How to read this" method cards are gone: every sentence in them
+   landed on the mark it described, either as a figure or on that figure's `?`.
+   The .method grid rules went with them. */
+
+/* the six ARI facts as one visual list rather than a sentence with <code>
+   embedded twice */
+.chips { margin: var(--sp-3) 0 0; }
+.gate-chip {
+  display: inline-block;
+  margin: 0 6px 6px 0;
   font-family: var(--mono);
   font-size: var(--fs-1);
-  font-weight: 600;
-  letter-spacing: .1em;
-  text-transform: uppercase;
-  color: var(--faint);
-  margin: 0 0 var(--sp-2);
+  color: var(--muted);
 }
-.method p { margin: 0 0 var(--sp-2); color: var(--muted); font-size: var(--fs-3); }
-.method p:last-child { margin-bottom: 0; }
 
 .foot {
   margin-top: var(--sp-7);
@@ -812,6 +828,8 @@ td.mag::after {
   font-size: var(--fs-2);
   line-height: 1.7;
 }
+.foot p { margin: 0; }
+.foot .fig { margin-top: var(--sp-4); }
 .foot code {
   font-family: var(--mono);
   font-size: .94em;
@@ -826,8 +844,6 @@ td.mag::after {
 @media (max-width: 860px) {
   :root { --fs-7: 29px; --fs-6: 24px; }
   .header-meta { display: none; }
-  thead th { position: static; }
-  thead tr.colrow th { top: auto; }
   .shell { padding-top: var(--sp-5); }
 }
 
@@ -915,7 +931,7 @@ td.mag::after {
 }
 
 /* column headers carry the player, by a hue rule and nothing else */
-.sheet thead th { background: none; border-bottom: none; position: static; }
+.sheet thead th { background: none; border-bottom: none; }
 .sheet thead th.p-m, .sheet thead th.p-s {
   text-align: right;
   font-size: var(--fs-1);
@@ -1002,8 +1018,6 @@ td.mag::after {
   color: var(--muted);
   margin: 0 0 var(--sp-3);
 }
-.sheet-foot { color: var(--faint); font-size: var(--fs-2); margin: var(--sp-3) 0 0; }
-
 /* The sheet lives below the ledger rather than inside it — see toggleRound. */
 .sheet-host:empty { display: none; }
 .sheet-host {
@@ -1016,6 +1030,17 @@ td.mag::after {
 
 tbody tr.is-open td { background: var(--panel-3); }
 tbody tr.is-open td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+
+/* the visual half of an affordance the row already carried in aria-expanded */
+.chev {
+  display: inline-block;
+  width: 9px;
+  margin-right: 3px;
+  color: var(--faint);
+  transition: transform .15s ease;
+}
+tbody tr.is-open .chev { transform: rotate(90deg); color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .chev { transition: none; } }
 
 /* the definition marker. A bare title= attribute does not exist on touch and
    never appears on keyboard focus, which hid ~19 definitions per round on a
@@ -1040,6 +1065,32 @@ tbody tr.is-open td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
   margin: 2px 0 0;
   max-width: 46ch;
 }
+.def p { margin: 0; }
+.def p + p { margin-top: 6px; }
+.def b { color: var(--muted); font-weight: 600; }
+
+/* .info used to be a child of td.metric only. It now hangs off headings, figure
+   titles and legends too, and in those contexts it must not inherit the
+   heading's uppercase, letter-spacing or weight, and its panel must not be
+   squeezed by a table cell's width. */
+.fig-title .info,
+.section-head h2 .info,
+.section-head .note .info,
+.layer h3 .info,
+.masthead h1 .info,
+th .info { vertical-align: super; font-size: var(--fs-1); }
+.masthead h1 .info { font-size: var(--fs-3); vertical-align: super; }
+
+.fig-title, .section-head h2, .section-head .note, .layer h3, .masthead h1 { position: relative; }
+
+.fig .def, .section-head .def, .layer .def, .masthead .def, th .def {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+  font-style: normal;
+  max-width: 62ch;
+  margin-top: var(--sp-2);
+}
 
 /* ---- Small figures --------------------------------------------------------- */
 .fig { margin-top: var(--sp-4); }
@@ -1053,6 +1104,18 @@ tbody tr.is-open td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
   margin: 0 0 var(--sp-2);
 }
 .fig svg { display: block; width: 100%; height: auto; }
+/* A fixed-viewBox figure scrolls below its natural width rather than scaling
+   its 10.5px labels into decoration. Wraps only the svg, so a `?` panel on the
+   figure title is never clipped.
+
+   min-width:0 is load-bearing, not defensive. A grid item's automatic minimum
+   size is its min-content width, so the svg's inline min-width would otherwise
+   travel up through .fig and the card and force the whole verdict grid to the
+   figure's natural width — a 1000px document on a 375px phone. Zeroing it here
+   and on the grid children keeps the scrolling inside the figure. */
+.fig-scroll { overflow-x: auto; min-width: 0; }
+.fig { min-width: 0; }
+.verdict > * { min-width: 0; }
 .fig .axis-line { stroke: var(--line); stroke-width: 1; }
 .fig .zero-line { stroke: var(--muted); stroke-width: 1; }
 .fig text { font-family: var(--mono); font-size: 10.5px; fill: var(--faint); }
@@ -1065,17 +1128,27 @@ tbody tr.is-open td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
 .fig .ref-tick { stroke: var(--muted); stroke-width: 1; }
 .fig .dot-m { fill: var(--martin); }
 .fig .dot-s { fill: var(--snorlax); }
-.fig .rng-m { stroke: var(--martin); }
-.fig .rng-s { stroke: var(--snorlax); }
+.fig .rng-m { stroke: var(--martin); fill: none; }
+.fig .rng-s { stroke: var(--snorlax); fill: none; }
+/* a reference the reader compares against, not a value: dashed so it can never
+   be misread as one of the bars */
+.fig .ref-rule  { stroke: var(--text); stroke-width: 1; stroke-dasharray: 2 3; }
+/* separator between segments of a stacked bar */
+.fig .seg       { stroke: var(--panel); stroke-width: 1; }
+/* a reading aid between related points, deliberately faint — not a trend claim */
+.fig .link      { stroke: var(--line); stroke-width: 1; fill: none; opacity: .45; }
+/* a method variant, not a fourth scenario */
+.fig .rng-basic { stroke-dasharray: 3 3; }
+
+/* F1 and F6 span the shell rather than sitting inside a card */
+.fig-wide { margin-top: var(--sp-5); }
+.fig-wide .walk-legend { margin-top: var(--sp-2); padding-top: var(--sp-2); }
 
 .statline.bare { border-top: none; padding-top: 0; margin-top: 0; }
 th.sortable { cursor: pointer; }
-caption.table-note {
-  caption-side: bottom;
-  text-align: left;
-  padding: var(--sp-3);
-  color: var(--faint);
-}
+/* The match table's caption is gone: the active header prints ▼/▲ and every
+   <th> is role=button with cursor:pointer, so the caption was narrating an
+   affordance already on screen. */
 
 /* On a phone the three columns stay three columns — stacking them would undo
    the one thing the sheet exists for. The magnitude tracks are the width hog,

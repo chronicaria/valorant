@@ -31,16 +31,28 @@ and `app.js` so a later edit cannot quietly break them.
   highlight, no leader column, no difference column, no sort that orders one above the other. Their
   intervals overlap, the paired difference is +0.239 per 100 rounds with an interval of
   [−2.68, +4.37], and its sign reverses across eligibility scenarios. They are also teammates in
-  all 17 matches, so a versus frame is structurally wrong.
+  every match, so a versus frame is structurally wrong.
 - **No cell's rendering is ever a function of the other player's value.** Magnitude bars scale to a
   cached corpus 95th percentile, never to `max(martin, snorlax)`.
-- **An excluded round shows an em dash and a reason, never `0.00`.** 35 rounds produced no ledger
-  rows at all; a rendered zero would be a fabrication.
-- **A per-100 rate is suppressed below 20 eligible rounds** — true of 7 of the 17 matches.
+- **A round with no well-defined ending shows an em dash and a reason, never `0.00`.** A rendered
+  zero would be a fabrication.
+- **A per-100 rate is suppressed below the exposure floor** of 20 eligible rounds.
 - **Green is up, red is down, and a zero is neither.** Sign colour means the direction a
   probability moved; it never touches a name, a neutral count, or a win/loss chip. Sign is carried
   three times over — a `+`/`−` glyph, direction from a zero rule, and colour — because red/green is
   the one pair the common dichromacies cannot separate. `contrast.py` prints the evidence.
+- **Nothing hardcodes a count.** Every number comes out of `VAL_DATA`.
+
+## A note on the round table
+
+The header is deliberately not sticky. `.table-wrap` sets `overflow-x: auto`, which makes it the
+containing block for sticky positioning — so `top: 54px` did not hold the header below the site
+header, it pushed the header *down* onto the first row and hid round 1 of every match. The bug
+survived several rounds of measurement because the offset lands on the `<th>` cells while
+`getBoundingClientRect()` on the `<tr>` still reports the unmoved row box: the rows never
+overlapped, the cells did. `document.elementFromPoint` over row 1 returned the header cell, which
+is what finally showed it. These tables run to 30 rows; a sticky header was never worth a bug that
+deletes a row.
 
 ## Checking the palette
 

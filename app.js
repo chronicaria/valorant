@@ -90,6 +90,15 @@
     if (text !== undefined && text !== null) n.textContent = text;
     return n;
   }
+  /* Legend entries are swatch + label everywhere on the page, so they are built
+     in one place. `mark` tags the ones a re-render owns and must clear first. */
+  function swatchSpan(kind, label, mark) {
+    var s = el("span");
+    if (mark) s.setAttribute("data-walk-mark", "");
+    s.appendChild(el("i", "swatch " + kind));
+    s.appendChild(document.createTextNode(label));
+    return s;
+  }
   function svgEl(tag, attrs) {
     var n = document.createElementNS("http://www.w3.org/2000/svg", tag);
     for (var k in attrs) if (attrs[k] !== null && attrs[k] !== undefined) n.setAttribute(k, attrs[k]);
@@ -101,22 +110,78 @@
      never runs on a name, a neutral count, or a win/loss chip. */
   function signCls(v) { return v > 0 ? "pos" : v < 0 ? "neg" : "zero"; }
 
-  /* ---------- caveats ---------- */
-  /* A caveat id resolves to {sev,t,b,src}. Blocking caveats are printed in full
-     at the foot of the page; the inline affordance is a marker that reveals the
-     text on hover and on focus, so the boundary travels with the number. */
+  /* ---------- caveats and the one disclosure component ---------- */
+  /* Everything explanatory on this page lands behind a `?` button, never a
+     title= attribute: native tooltips do not exist on touch and never appear on
+     keyboard focus, so a title= disclosure is a disclosure only for a mouse.
+
+     A source is a dict key, a caveat id, or a literal {lbl, body}. A dict key
+     also drags in every BLOCKING caveat it names — a boundary that blocks a
+     reading has to travel with the number it blocks. Warn-tier caveats come
+     only when named, which is what keeps a panel to three or four paragraphs.
+     De-duplication is by label, so c_exposure reached through four dict keys
+     renders once. */
+  function infoEntries(src) {
+    var list = [].concat(src), out = [], seen = {};
+    function push(lbl, body) {
+      if (!lbl || !body || seen[lbl]) return;
+      seen[lbl] = true;
+      out.push({ lbl: lbl, body: body });
+    }
+    list.forEach(function (s) {
+      if (!s) return;
+      if (typeof s === "object") { push(s.lbl, s.body); return; }
+      var m = D.dict[s];
+      if (m) {
+        push(m.lbl, m.def);
+        (m.cav || []).forEach(function (id) {
+          var c = D.meta.cav[id];
+          if (c && c.sev === "block") push(c.t, c.b);
+        });
+        return;
+      }
+      var c = D.meta.cav[s];
+      if (c) push(c.t, c.b);
+    });
+    return out;
+  }
+
+  /* A `?` is an HTML <button>, so it can never go inside an <svg>. Each figure
+     collects its disclosures onto one button on its HTML .fig-title. */
+  function infoButton(src, label) {
+    var entries = infoEntries(src);
+    if (!entries.length) return null;
+    var b = el("button", "info", "?");
+    b.type = "button";
+    b.setAttribute("aria-expanded", "false");
+    b.setAttribute("aria-label", "What is " + (label || entries[0].lbl) + "?");
+    b.addEventListener("click", function (ev) {
+      /* the button sits inside clickable table rows and clickable figure cards */
+      ev.stopPropagation();
+      var open = b.getAttribute("aria-expanded") === "true";
+      var cell = b.parentNode;
+      var existing = cell.querySelector(".def");
+      if (existing) existing.remove();
+      b.setAttribute("aria-expanded", open ? "false" : "true");
+      if (open) return;
+      var box = el("div", "def");
+      entries.forEach(function (e) {
+        var p = el("p");
+        p.appendChild(el("b", null, e.lbl));
+        p.appendChild(document.createTextNode(" — " + e.body));
+        box.appendChild(p);
+      });
+      cell.appendChild(box);
+    });
+    return b;
+  }
+
   function caveatMark(ids) {
     if (!ids || !ids.length) return null;
     var block = ids.filter(function (id) {
       return D.meta.cav[id] && D.meta.cav[id].sev === "block";
     });
-    var span = el("span", "tier-flag", block.length ? "why" : "note");
-    span.setAttribute("tabindex", "0");
-    span.title = ids.map(function (id) {
-      var c = D.meta.cav[id];
-      return c ? c.t + " — " + c.b : id;
-    }).join("\n\n");
-    return span;
+    return infoButton(block.length ? block : ids);
   }
   function tierFlag(key) {
     var meta = D.dict[key];
@@ -153,6 +218,57 @@
     return out;
   })();
 
+  /* ---------- round provenance ---------- */
+  /* Three states, not two. A round where somebody was inactive is scored as a
+     genuine four-versus-five — the alive counts describe it and the win
+     probability model conditions on them — so it is a headline round with a
+     provenance mark, not a discount. Only a round with no well-defined endpoint
+     (a surrender, no active players) is unscorable, because pricing one would
+     be fabrication.
+
+     The extractor may or may not ship meta.cohort.disp yet. Every figure reads
+     this accessor, so the page renders against either payload and lights the
+     third state up the moment it arrives. */
+  function disposition() {
+    var c = D.meta.cohort;
+    if (c.disp && c.disp.length) return c.disp;
+    return [
+      { k: "clean", lbl: "Scored", n: c.elig_rounds, cav: ["c_exposure"] },
+      { k: "unscorable", lbl: "No scorable endpoint", n: c.excl_rounds, cav: ["c_not_measured"] },
+    ].filter(function (d) { return d.n > 0; });
+  }
+  function isDegraded(r) { return r.dg === true; }
+  function dispTotal() {
+    return disposition().reduce(function (a, d) { return a + d.n; }, 0);
+  }
+
+  /* A figure whose viewBox is a fixed number of CSS pixels must not be allowed
+     to scale below the size its labels were written at. The walk and F1 measure
+     their container instead; the small figures cannot, because they are laid
+     out inside cards and panels whose width they do not know at build time. So
+     below their natural width they scroll rather than shrink — on a 375px phone
+     the forest plot would otherwise render its 10.5px row labels at 3.7px,
+     which is the same "chart becomes decoration" failure the walk's viewBox
+     comment warns about. The scroller wraps only the svg, so the `?` panel on
+     the figure title is never clipped by it. */
+  function figScroll(svg, minW) {
+    var box = el("div", "fig-scroll");
+    svg.style.minWidth = minW + "px";
+    box.appendChild(svg);
+    return box;
+  }
+
+  /* One 45° hatch, two figures (F1 and the strip), so the pattern id cannot
+     collide when both are in the document at once. */
+  function hatchDefs(id) {
+    var defs = svgEl("defs", {});
+    var pat = svgEl("pattern", { id: id, width: 5, height: 5,
+      patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" });
+    pat.appendChild(svgEl("line", { x1: 0, y1: 0, x2: 0, y2: 5, stroke: "var(--line)", "stroke-width": 2.4 }));
+    defs.appendChild(pat);
+    return defs;
+  }
+
   /* ============================ COHORT VIEW ============================ */
 
   var vCohort = document.getElementById("view-cohort");
@@ -167,25 +283,36 @@
 
   function renderHeader() {
     var c = D.meta.cohort;
-    /* the cohort eyebrow used to repeat this line 90px lower down; the header
-       is the one place it belongs */
+    /* One denominator in the masthead. The eligible/raw split is the entire
+       subject of F1 a screen below, and c_raw_den warns against carrying two
+       denominators side by side where neither is labelled. */
     document.querySelector("[data-header-meta]").textContent =
       c.matches + " matches · " + c.rec.w + "W " + c.rec.l + "L" + (c.rec.d ? " " + c.rec.d + "D" : "") +
-      " · " + c.elig_rounds + "/" + c.raw_rounds + " rounds · " + D.meta.season;
+      " · " + c.raw_rounds + " rounds · " + D.meta.season;
+
+    var h1 = document.querySelector(".masthead h1");
+    var ib = infoButton(["rwpa"], "round win probability added");
+    if (h1 && ib) h1.appendChild(ib);
   }
 
   /* ---------- the walk ---------- */
-  /* Cumulative headline RWPA over every round in order. Excluded rounds carry no
-     value, so the line is flat across them and the flat span is shaded — the
-     gap is drawn, not hidden. The interval brackets in the right gutter are on
-     the same y-scale on purpose: they are wider than the whole walk, which is
-     the honest headline of this dataset. */
+  /* Cumulative headline RWPA over every round in order. Rounds that were never
+     scored carry no value, so the line is flat across them and the flat span is
+     hatched — the gap is drawn, not hidden.
+
+     The y-domain is the union envelope of the two cumulative series and nothing
+     else. It used to also swallow both total-RWPA intervals, which are several
+     times wider, so the walk was squashed into the middle 40% of the figure and
+     two thirds of the plot was whitespace held open by a bracket. The intervals
+     are still on the page twice — on each verdict card and across the forest
+     plot — both times in per-100 units, which is the unit every other interval
+     on the page is quoted in. */
   /* The viewBox is sized to the container in CSS pixels, 1 user unit = 1 px, so
      the tick and label text renders at the size it is written at whatever the
      screen width. A fixed 1000-unit viewBox scaled to a 335px phone shrinks
      10.5px ticks to 3.5px, which is how a chart becomes decoration. */
   var H = 300, PAD_L = 40, PAD_T = 18, PAD_B = 26;
-  var W = 1000, PAD_R = 128;
+  var W = 1000, PAD_R = 56;
   var walkNode = document.querySelector("[data-walk]");
   var walkFig = document.querySelector("[data-walk-figure]");
   var walkReadout = document.querySelector("[data-walk-readout]");
@@ -202,19 +329,28 @@
   }
 
   function renderWalk() {
-    while (walkFig.childNodes.length > 2) walkFig.removeChild(walkFig.lastChild);
+    /* Clear by identity, not by count. `childNodes.length > 2` counts the
+       indentation text nodes between the markup's <title> and <desc>, so it ate
+       the <desc> on the first render — which then threw on the line that writes
+       the description, silently killing everything route() does after the walk,
+       and left aria-labelledby pointing at a node that no longer existed. */
+    Array.prototype.slice.call(walkFig.childNodes).forEach(function (n) {
+      if (n.nodeType === 1 && n.nodeName !== "title" && n.nodeName !== "desc") walkFig.removeChild(n);
+    });
     W = Math.max(320, Math.round(walkFig.clientWidth || walkNode.clientWidth || 1000));
-    PAD_R = W < 640 ? 74 : 128;
+    PAD_R = W < 640 ? 40 : 56;
+    var narrow = W < 640;
     walkFig.setAttribute("viewBox", "0 0 " + W + " " + H);
 
     var series = { m: cumulative("m"), s: cumulative("s") };
+    /* Both series start at 0, so 0 is inside [lo, hi] by construction and the
+       zero rule is always drawn. The domain is deliberately NOT forced
+       symmetric about zero — that would put back the dead space this removes. */
     var lo = 0, hi = 0;
     PLAYERS.forEach(function (pid) {
       series[pid].forEach(function (v) { lo = Math.min(lo, v); hi = Math.max(hi, v); });
-      var ci = D.overall.p[pid].rw;
-      lo = Math.min(lo, ci.lo); hi = Math.max(hi, ci.hi);
     });
-    var pad = (hi - lo) * 0.08;
+    var pad = Math.max(0.25, (hi - lo) * 0.06);
     lo -= pad; hi += pad;
 
     var plotW = W - PAD_L - PAD_R;
@@ -225,12 +361,17 @@
     var g = svgEl("g", {});
 
     /* y grid + ticks at whole RWPA units */
-    var step = (hi - lo) > 14 ? 4 : 2;
+    /* 2.5 is deliberately absent: RWPA reads in whole probability units and a
+       +2.5 gridline looks like a rounding artefact. */
+    var LADDER = [0.5, 1, 2, 5, 10, 20, 50];
+    var rawStep = (hi - lo) / 5;
+    var step = LADDER.filter(function (v) { return v >= rawStep; })[0] || 50;
+    var dp = step < 1 ? 1 : 0;
     for (var t = Math.ceil(lo / step) * step; t <= hi; t += step) {
       g.appendChild(svgEl("line", { class: t === 0 ? "walk-axis" : "walk-grid",
         x1: PAD_L, x2: W - PAD_R, y1: y(t), y2: y(t) }));
       var lab = svgEl("text", { class: "walk-tick", x: PAD_L - 7, y: y(t) + 3.5, "text-anchor": "end" });
-      lab.textContent = (t > 0 ? "+" : "") + t;
+      lab.textContent = (t > 0 ? "+" : "") + t.toFixed(dp);
       g.appendChild(lab);
     }
 
@@ -259,45 +400,18 @@
     });
 
     /* interval gutter — same scale as the walk */
-    var narrow = W < 640;
-    var gx = W - PAD_R + (narrow ? 20 : 34);
-    var gstep = narrow ? 20 : 26;
-    g.appendChild(svgEl("line", { class: "walk-grid", x1: W - PAD_R + 8, x2: W - PAD_R + 8, y1: PAD_T, y2: H - PAD_B }));
-    /* the two totals differ by less than one round of RWPA, so their labels
-       collide at this scale. Nudge them apart rather than overprint — but nudge
-       the LABEL only; the marker stays on its true value. */
-    var labelY = {};
-    (function () {
-      var mv = walkLabelY(D.overall.p.m.rw.v), sv = walkLabelY(D.overall.p.s.rw.v);
-      if (Math.abs(mv - sv) < 13) {
-        var mid = (mv + sv) / 2;
-        labelY.m = mv <= sv ? mid - 7 : mid + 7;
-        labelY.s = mv <= sv ? mid + 7 : mid - 7;
-      }
-      function walkLabelY(v) { return y(v); }
-    })();
-    PLAYERS.forEach(function (pid, k) {
-      var ci = D.overall.p[pid].rw;
-      var hue = "var(--" + (pid === "m" ? "martin" : "snorlax") + ")";
-      var cx = gx + k * gstep;
-      g.appendChild(svgEl("line", { x1: cx, x2: cx, y1: y(ci.hi), y2: y(ci.lo),
-        stroke: hue, "stroke-width": 2, opacity: .45 }));
-      [ci.lo, ci.hi].forEach(function (v) {
-        g.appendChild(svgEl("line", { x1: cx - 5, x2: cx + 5, y1: y(v), y2: y(v),
-          stroke: hue, "stroke-width": 2, opacity: .45 }));
-      });
-      g.appendChild(svgEl("circle", { cx: cx, cy: y(ci.v), r: 3.5, fill: hue }));
-      /* narrow screens have no room for a label beside the bracket, so it goes
-         above the whisker instead of off the right edge */
-      var lab = narrow
-        ? svgEl("text", { class: "walk-end " + pid, x: cx, y: y(ci.hi) - 6, "text-anchor": "middle" })
-        : svgEl("text", { class: "walk-end " + pid, x: cx + 9, y: (labelY[pid] || y(ci.v)) + 4 });
-      lab.textContent = signed(ci.v, 2);
+    /* The gutter is gone; the end value moves onto the line it belongs to. */
+    PLAYERS.forEach(function (pid) {
+      var lastV = series[pid][series[pid].length - 1];
+      var yEnd = y(lastV);
+      var other = y(series[pid === "m" ? "s" : "m"][SEQ.length - 1]);
+      /* legibility nudge only when the two ends collide — moves the LABEL, never
+         the line and never the value */
+      if (Math.abs(yEnd - other) < 11) yEnd += (yEnd <= other ? -6 : 6);
+      var lab = svgEl("text", { class: "walk-end " + pid, x: x(SEQ.length - 1) + 7, y: yEnd + 4 });
+      lab.textContent = signed(lastV, 2);
       g.appendChild(lab);
     });
-    var gl = svgEl("text", { class: "walk-tick", x: gx + gstep / 2, y: H - PAD_B + 15, "text-anchor": "middle" });
-    gl.textContent = narrow ? "95% CI" : "95% interval";
-    g.appendChild(gl);
 
     /* x ticks: the x-axis is a timeline, so label the first match of each play
        date rather than every nth match — 17 matches sit on only 10 dates. */
@@ -322,11 +436,21 @@
     var hit = svgEl("rect", { class: "walk-hit", x: PAD_L, y: PAD_T, width: plotW, height: H - PAD_T - PAD_B });
     walkFig.appendChild(hit);
 
+    /* The legend names the marks and nothing else — a sentence here was the
+       page telling the reader what it had just drawn. It only ever names marks
+       that are actually on screen: once every round in the cohort is scored
+       there are no shaded spans, and a legend pointing at nothing is worse than
+       no legend. */
+    var legend = document.querySelector("[data-walk-legend]");
+    var unscored = SEQ.filter(function (q) { return !q.r.el; }).length;
+    Array.prototype.slice.call(legend.querySelectorAll("[data-walk-mark]")).forEach(function (n) { n.remove(); });
+    legend.appendChild(swatchSpan("rule", "match boundary", true));
+    if (unscored) legend.appendChild(swatchSpan("hatch", "no scorable endpoint", true));
+
     walkFig.querySelector("[data-walk-desc]").textContent =
-      "Cumulative round win probability added over " + SEQ.length + " rounds. " +
-      SHORT.m + " ends at " + signed(D.overall.p.m.rw.v, 2) + " and " +
-      SHORT.s + " at " + signed(D.overall.p.s.rw.v, 2) +
-      ". Both 95% intervals include zero.";
+      "Cumulative round win probability added over " + SEQ.length + " rounds, in play order. " +
+      SHORT.m + " ends at " + signed(series.m[SEQ.length - 1], 2) + " and " +
+      SHORT.s + " at " + signed(series.s[SEQ.length - 1], 2) + ".";
   }
 
   function walkAt(i) {
@@ -363,6 +487,104 @@
   });
 
 
+  /* ---------- F1 · where the rounds went ---------- */
+  /* Every round the two of them played, once, to scale. This is the figure that
+     replaces four paragraphs about held-out rounds and a fraction in the
+     masthead: the reader can see how much of the corpus is priced without being
+     told a number to trust.
+
+     Monochrome on purpose. A disposition is neither a direction nor a person,
+     so it may borrow neither the sign palette nor the player palette. The order
+     is fixed by state, never sorted by count — clean → degraded → unscorable is
+     a monotone ramp of how much of a round can be priced, and sorting would
+     make the visual order a function of whichever reason happened to be
+     commonest this refresh. */
+  var DISP_FILL = {
+    clean: { fill: "var(--muted)", opacity: 1, swatch: "" },
+    degraded: { fill: "var(--muted)", opacity: .45, swatch: "dim" },
+    unscorable: { fill: "var(--line-2)", opacity: 1, hatch: true, swatch: "hatch" },
+  };
+
+  function renderDisposition() {
+    var host = document.querySelector("[data-disposition]");
+    if (!host) return;
+    host.innerHTML = "";
+    var raw = D.meta.cohort.raw_rounds;
+    var disp = disposition();
+    var total = dispTotal();
+
+    var ttl = el("p", "fig-title");
+    /* Fail loud. A disposition that does not sum to the rounds played is a
+       broken payload, and silently rescaling the bar would hide it. */
+    var ok = total === raw;
+    ttl.appendChild(el("span", null, ok
+      ? "Where the " + raw + " rounds went"
+      : "Round provenance — payload inconsistent: " + total + " of " + raw));
+    /* The unscorable slice is the one segment a reader will want itemised, and
+       the payload already knows why each of its rounds is there. Grouping
+       overall.excl by its gate token puts that breakdown on the `?` instead of
+       in a method card. */
+    var src = ["elig_rounds", "raw_rounds", "c_exposure", "c_raw_den"];
+    var by = {}, any = false;
+    (D.overall.excl || []).forEach(function (e) { by[e.xr] = (by[e.xr] || 0) + 1; any = true; });
+    if (any) {
+      src.push({ lbl: "Why those rounds have no endpoint", body: Object.keys(by).map(function (k) {
+        return by[k] + " · " + (D.meta.xr[k] || k);
+      }).join("; ") + "." });
+    }
+    var ib = infoButton(src, "the round denominators");
+    if (ib) ttl.appendChild(ib);
+    host.appendChild(ttl);
+    if (!ok || !total) return;
+
+    var w = Math.max(320, Math.round(host.clientWidth || 1000));
+    var h = 78, barY = 8, barH = 26, axisY = 42;
+    var svg = svgEl("svg", { viewBox: "0 0 " + w + " " + h, role: "img" });
+    var t = svgEl("title", {});
+    t.textContent = raw + " rounds played: " + disp.map(function (d) {
+      return d.n + " " + d.lbl.toLowerCase();
+    }).join(", ") + ".";
+    svg.appendChild(t);
+    svg.appendChild(hatchDefs("disp-hatch"));
+
+    var x = 0;
+    disp.forEach(function (d, i) {
+      var style = DISP_FILL[d.k] || DISP_FILL.clean;
+      var wd = (d.n / total) * w;
+      svg.appendChild(svgEl("rect", { x: x, y: barY, width: Math.max(1, wd), height: barH,
+        fill: style.fill, opacity: style.opacity }));
+      if (style.hatch) {
+        svg.appendChild(svgEl("rect", { x: x, y: barY, width: Math.max(1, wd), height: barH,
+          fill: "url(#disp-hatch)", opacity: .85 }));
+      }
+      if (i) svg.appendChild(svgEl("line", { class: "seg", x1: x, x2: x, y1: barY, y2: barY + barH }));
+      x += wd;
+    });
+
+    svg.appendChild(svgEl("line", { class: "axis-line", x1: 0, x2: w, y1: axisY, y2: axisY }));
+    var step = raw > 600 ? 100 : 50;
+    for (var v = 0; v < raw; v += step) {
+      var tx = (v / total) * w;
+      svg.appendChild(svgEl("line", { class: "ref-tick", x1: tx, x2: tx, y1: axisY, y2: axisY + 4 }));
+      var lb = svgEl("text", { x: tx + (v ? 0 : 1), y: axisY + 15, "text-anchor": v ? "middle" : "start" });
+      lb.textContent = v;
+      svg.appendChild(lb);
+    }
+    var end = svgEl("text", { class: "val", x: w - 1, y: axisY + 15, "text-anchor": "end" });
+    end.textContent = raw;
+    svg.appendChild(end);
+    host.appendChild(svg);
+
+    /* Labels live in the legend, never inside the segments: a four-percent-wide
+       segment cannot hold "no scorable endpoint". */
+    var legend = el("p", "walk-legend");
+    disp.forEach(function (d) {
+      var style = DISP_FILL[d.k] || DISP_FILL.clean;
+      legend.appendChild(swatchSpan("block " + style.swatch, d.n + " · " + d.lbl));
+    });
+    host.appendChild(legend);
+  }
+
   /* ---------- credit-type waterfall ---------- */
   /* The only headline-tier object in the payload that nothing rendered, and it
      answers the question the page provokes and never settles: why are two
@@ -398,7 +620,12 @@
     var x = function (v) { return padL + ((v + dom) / (2 * dom)) * (W - padL - padR); };
 
     var fig = el("div", "fig");
-    fig.appendChild(el("p", "fig-title", "How " + SHORT[pid] + " got to " + signed(net, 3)));
+    var ttl = el("p", "fig-title", "How " + SHORT[pid] + " got to " + signed(net, 3));
+    /* The two method cards that used to narrate this figure from 40px away are
+       gone; every sentence they carried is in this panel, from the payload. */
+    var ib = infoButton(["comp", "kc_r", "dd_r", "pl_r", "df_r", "rc_r"], "the credit types");
+    if (ib) ttl.appendChild(ib);
+    fig.appendChild(ttl);
     var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, role: "img" });
     var t = svgEl("title", {});
     t.textContent = "Credit-type decomposition for " + SHORT[pid] +
@@ -435,7 +662,7 @@
     nv.textContent = signed(net, 2);
     svg.appendChild(nv);
 
-    fig.appendChild(svg);
+    fig.appendChild(figScroll(svg, W));
     return fig;
   }
 
@@ -452,6 +679,12 @@
       ["m", SHORT.m], ["s", SHORT.s],
       ["contrast", "Difference"], ["duo", "Together"],
     ];
+    /* The basic-bootstrap reading of the duo estimand is a fourth bar in the
+       Together group, not a fourth scenario: same point estimate, same axis, a
+       dashed stroke because it is a method variant. Two paragraphs used to say
+       "read it as fragile" — here the bar crosses the rule the three above it
+       clear, which is the same statement without the instruction. */
+    var basic = D.overall.duo && D.overall.duo.r100_basic;
     var lo = 0, hi = 0;
     scen.forEach(function (sc) {
       groups.forEach(function (g) {
@@ -460,21 +693,27 @@
         lo = Math.min(lo, e.lo); hi = Math.max(hi, e.hi);
       });
     });
+    if (basic) { lo = Math.min(lo, basic.lo); hi = Math.max(hi, basic.hi); }
     var pad = (hi - lo) * 0.06;
     lo -= pad; hi += pad;
 
     /* The group name gets its own line. Sharing a baseline with the first
-       scenario row put "MartinLutherKing" on top of "All 17 matches". */
+       scenario row put the player's name on top of the scenario's label. */
     var W = 1000, padL = 212, padR = 70, rowH = 17, headH = 17, groupGap = 12;
-    var H = groups.length * (scen.length * rowH + headH + groupGap) + 20;
+    var extra = basic ? rowH : 0;
+    var H = groups.length * (scen.length * rowH + headH + groupGap) + extra + 24;
     var x = function (v) { return padL + ((v - lo) / (hi - lo)) * (W - padL - padR); };
 
     var fig = el("div", "fig");
-    fig.appendChild(el("p", "fig-title", "Every estimand, under all three eligibility scenarios"));
+    var ttl = el("p", "fig-title", "Every estimand, under all three eligibility scenarios");
+    var ib = infoButton(["contrast100", "duo100", "c_teammates", "c_no_rank"], "the difference and the duo estimand");
+    if (ib) ttl.appendChild(ib);
+    fig.appendChild(ttl);
     var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, role: "img" });
     var t = svgEl("title", {});
-    t.textContent = "Forest plot: four estimands across three scenarios, all on one scale, " +
-      "with the zero rule running unbroken down the figure.";
+    t.textContent = "Forest plot: four estimands across three scenarios, plus the duo estimand " +
+      "under a basic bootstrap, all on one scale, with the zero rule running unbroken " +
+      "down the figure.";
     svg.appendChild(t);
     svg.appendChild(svgEl("line", { class: "zero-line", x1: x(0), x2: x(0), y1: 2, y2: H - 18 }));
 
@@ -487,17 +726,37 @@
       else gl.setAttribute("fill", "var(--muted)");
       svg.appendChild(gl);
       y += headH;
-      scen.forEach(function (sc) {
-        var e = sc.e[g[0]];
+
+      /* The connector runs through the three Difference dots, behind the
+         strokes, so the sign reversal across scenarios is a visible crossing of
+         the zero rule rather than a sentence quoting three numbers. Faint by
+         design: a reading aid, not a trend claim. */
+      if (g[0] === "contrast") {
+        var pts = [];
+        scen.forEach(function (sc, i) {
+          var e = sc.e.contrast;
+          if (e) pts.push(x(e.v).toFixed(2) + "," + (y + i * rowH + 7).toFixed(2));
+        });
+        if (pts.length > 1) svg.appendChild(svgEl("polyline", { class: "link", points: pts.join(" ") }));
+      }
+
+      var rows = scen.map(function (sc) { return { lbl: sc.lbl, e: sc.e[g[0]] }; });
+      if (g[0] === "duo" && basic) rows.push({ lbl: "Basic bootstrap · all matches", e: basic, variant: true });
+
+      rows.forEach(function (row) {
+        var e = row.e;
         if (!e) { y += rowH; return; }
         var cy = y + 7;
         svg.appendChild(svgEl("line", {
+          class: row.variant ? "rng-basic" : null,
           x1: x(e.lo), x2: x(e.hi), y1: cy, y2: cy,
-          stroke: "var(--muted)", "stroke-width": e.z ? 2.5 : 1.5, opacity: e.z ? 1 : .7,
+          stroke: "var(--muted)",
+          "stroke-width": row.variant ? 1.5 : (e.z ? 2.5 : 1.5),
+          opacity: row.variant ? .7 : (e.z ? 1 : .7),
         }));
         svg.appendChild(svgEl("circle", { cx: x(e.v), cy: cy, r: 2.6, fill: "var(--text)" }));
         var sl = svgEl("text", { x: padL - 8, y: cy + 3.5, "text-anchor": "end" });
-        sl.textContent = sc.lbl;
+        sl.textContent = row.lbl;
         svg.appendChild(sl);
         var vv = svgEl("text", { class: e.z ? "val" : "", x: W - padR + 5, y: cy + 3.5 });
         vv.textContent = signed(e.v, 2) + (e.z ? "  ✓" : "");
@@ -509,15 +768,11 @@
     var zl = svgEl("text", { x: x(0), y: H - 4, "text-anchor": "middle" });
     zl.textContent = "0";
     svg.appendChild(zl);
-    fig.appendChild(svg);
-
-    var note = el("p", "note");
-    note.innerHTML = "Thick bars and a ✓ mark the intervals that exclude zero — only " +
-      "<b>Together</b> ever does, in all three scenarios. The difference between the two " +
-      "reverses sign across scenarios (" +
-      scen.map(function (sc) { return signed(sc.e.contrast.v, 2); }).join(" → ") +
-      "), which is why the release does not rank them.";
-    fig.appendChild(note);
+    /* four words where a forty-word caption was */
+    var key = svgEl("text", { x: 0, y: H - 4 });
+    key.textContent = "✓ interval excludes zero";
+    svg.appendChild(key);
+    fig.appendChild(figScroll(svg, W));
     return fig;
   }
 
@@ -565,9 +820,6 @@
         signed(p.rw100.v, 3) + " per 100 · " + p.rounds_elig + " eligible rounds"));
 
       card.appendChild(ciBar(p.rw100, lo, hi));
-      var cih = el("p", "note", "95% interval on RWPA per 100 rounds, BCa bootstrap over match clusters.");
-      cih.style.marginTop = "6px";
-      card.appendChild(cih);
 
       var line = el("div", "statline");
       [
@@ -588,30 +840,27 @@
       host.appendChild(card);
     });
 
-    /* the standing caption is shipped by the release, not written here */
     var note = el("div", "verdict-note");
+
+    /* One caption for both cards instead of the same 24-word sentence rendered
+       twice, and the method name comes from the payload rather than being
+       retyped here. */
+    var cap = el("p", "lab");
+    cap.appendChild(document.createTextNode(
+      "95% interval on " + D.dict.rwpa100.sh + ", " + D.overall.p.m.rw100.mth + " over match clusters"));
+    var capIb = infoButton(["rwpa100", "c_fixed_oof"], D.dict.rwpa100.lbl);
+    if (capIb) cap.appendChild(capIb);
+    note.appendChild(cap);
+
+    /* The standing caption is shipped by the release precisely so the
+       no-ranking statement is visible without interaction. It may not become a
+       `?`, and the two paragraphs that used to follow it are now the forest
+       plot below: the paired difference is its Difference group, the duo's
+       method-sensitivity is its dashed basic-bootstrap row. */
     var lead = el("p");
     lead.appendChild(el("strong", null, D.meta.gate.standing_caption));
     note.appendChild(lead);
 
-    var c = D.overall.contrast;
-    var duo = D.overall.duo;
-    var p2 = el("p");
-    p2.innerHTML =
-      "The paired difference is <b>" + signed(c.r100.v, 3) + "</b> per 100 rounds, interval " +
-      signed(c.r100.lo, 2) + " to " + signed(c.r100.hi, 2) + " — " + c.verdict.toLowerCase() +
-      " They are teammates in all " + D.meta.cohort.matches +
-      " matches and share one scoreline, so a versus frame is structurally wrong here.";
-    note.appendChild(p2);
-
-    var p3 = el("p");
-    p3.innerHTML =
-      "The one player-facing estimand whose interval excludes zero is the pair together: <b>" +
-      signed(duo.r100.v, 3) + "</b> per 100, interval " + signed(duo.r100.lo, 2) + " to " +
-      signed(duo.r100.hi, 2) + ". That sign is method-sensitive — under the basic bootstrap the " +
-      "same quantity runs " + signed(duo.r100_basic.lo, 2) + " to " + signed(duo.r100_basic.hi, 2) +
-      ", which includes zero. Read it as fragile, not settled.";
-    note.appendChild(p3);
     note.appendChild(renderScenarios());
     host.appendChild(note);
   }
@@ -770,20 +1019,11 @@
       tbody.appendChild(tr);
     });
     table.appendChild(tbody);
-    syncStickyOffset(table);
   }
   function spanTh(text, span, cls) {
     var th = el("th", cls, text);
     th.colSpan = span;
     return th;
-  }
-
-  /* The second header row sticks below the first, so it needs the first row's
-     real height — which depends on the font that actually loaded. Measure it
-     rather than guess. */
-  function syncStickyOffset(table) {
-    var g = table.querySelector("thead tr.grouprow");
-    if (g) table.style.setProperty("--grouph", Math.round(g.getBoundingClientRect().height) + "px");
   }
 
   /* ---------- beyond the headline ---------- */
@@ -792,11 +1032,177 @@
      games — and it is visually demoted, tier-flagged and caveat-marked because
      the release is explicit that none of it ranks anybody and none of it adds
      to RWPA. Blocks are ordered by how directly they describe the pair. */
-  function panel(title, note) {
+  /* The note under each panel heading is gone; what it said is either drawn or
+     sits on the heading's own `?`. */
+  function panel(title, infoSrc, infoLabel) {
     var p = el("div", "layer");
-    p.appendChild(el("h3", null, title));
-    if (note) p.appendChild(el("p", "note", note));
+    var h = el("h3", null, title);
+    var ib = infoSrc ? infoButton(infoSrc, infoLabel) : null;
+    if (ib) h.appendChild(ib);
+    p.appendChild(h);
     return p;
+  }
+
+  /* ---------- F4 · a win rate against the cohort baseline ---------- */
+  /* The dashed cohort rule is not decoration — it is the mitigation for
+     c_mechanical. A bare 93% bar invites "so being action-positive together
+     CAUSES wins"; the rule reframes it as 93% against a base rate, which is
+     what a descriptive split actually looks like.
+
+     Monochrome, per the two-palette rule: a win rate is not a signed
+     probability change and may not borrow green/red, and a slice of rounds is
+     not a person and may not borrow amber/cyan. */
+  /* No fig-title: the panel's own <h3> already names the split, the axis is
+     labelled 0-100%, and every row carries its slice name. A second heading
+     saying the same thing in different words is the prose this rewrite is
+     removing. `label` is the accessible name only. */
+  function winRateFig(label, rows) {
+    var c = D.meta.cohort;
+    var baseline = c.round_rec_elig && c.elig_rounds
+      ? c.round_rec_elig.w / c.elig_rounds : null;
+    var floor = D.meta.gate.min_elig_rounds_for_rate;
+
+    /* Natural width is chosen so this figure scales by roughly the same factor
+       as the waterfall and the forest plot in a full-width panel. A viewBox
+       narrow enough to look right on its own renders its 10.5px labels at 18px
+       once stretched to 1144, which reads as a different type system from every
+       other figure on the page. */
+    var W = 950, rowH = 30, padL = 210, padR = 185, top = 34;
+    var H = rows.length * rowH + top + 24;
+    var x = function (v) { return padL + v * (W - padL - padR); };
+
+    var fig = el("div", "fig");
+    var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, role: "img" });
+    var t = svgEl("title", {});
+    t.textContent = label + ". Round win rate per slice against a cohort baseline of " +
+      (baseline === null ? "unknown" : fmtKey("wr", baseline)) + ".";
+    svg.appendChild(t);
+
+    if (baseline !== null) {
+      svg.appendChild(svgEl("line", { class: "ref-rule",
+        x1: x(baseline), x2: x(baseline), y1: top - 12, y2: top + rows.length * rowH }));
+      var bl = svgEl("text", { x: x(baseline), y: top - 17, "text-anchor": "middle" });
+      bl.textContent = "cohort " + fmtKey("wr", baseline);
+      svg.appendChild(bl);
+    }
+
+    rows.forEach(function (r, i) {
+      var cy = top + i * rowH + rowH / 2;
+      var lab = svgEl("text", { x: padL - 10, y: cy + 3.5, "text-anchor": "end" });
+      lab.textContent = r.lbl;
+      svg.appendChild(lab);
+
+      /* C4: below the exposure floor the rate is suppressed, not shrunk. The
+         words stand where the bar and the number would have been. */
+      if (r.rounds < floor) {
+        var sup = svgEl("text", { x: padL + 2, y: cy + 3.5 });
+        sup.textContent = "rate suppressed — under " + floor + " eligible rounds";
+        svg.appendChild(sup);
+      } else {
+        svg.appendChild(svgEl("rect", { x: x(0), y: cy - 6, width: Math.max(1, x(r.wr) - x(0)),
+          height: 12, fill: "var(--muted)", opacity: .55 }));
+        var vv = svgEl("text", { class: "val", x: W - padR + 8, y: cy + 3.5 });
+        vv.textContent = fmtKey("wr", r.wr);
+        svg.appendChild(vv);
+      }
+      var nn = svgEl("text", { x: W - 2, y: cy + 3.5, "text-anchor": "end" });
+      nn.textContent = r.rounds + " rounds";
+      svg.appendChild(nn);
+    });
+
+    var ay = top + rows.length * rowH + 2;
+    svg.appendChild(svgEl("line", { class: "axis-line", x1: x(0), x2: x(1), y1: ay, y2: ay }));
+    [0, .25, .5, .75, 1].forEach(function (v) {
+      svg.appendChild(svgEl("line", { class: "ref-tick", x1: x(v), x2: x(v), y1: ay, y2: ay + 4 }));
+      var lb = svgEl("text", { x: x(v), y: ay + 15, "text-anchor": "middle" });
+      lb.textContent = Math.round(v * 100) + "%";
+      svg.appendChild(lb);
+    });
+    fig.appendChild(figScroll(svg, W));
+    return fig;
+  }
+
+  /* ---------- F5 · floor and ceiling ---------- */
+  /* Drawn ONLY from overall.consist[pid].match, never from matches[].p[].r100.
+     A per-match strip of per-100 values is the obvious build and it is
+     forbidden: c_suppressed_rate is blocking, a large share of matches fall
+     under the exposure floor, and plotting them would publish exactly the
+     single-match extremes the release suppresses. This summary object is the
+     licensed source and it ships its own intervals. */
+  function rangeFig() {
+    var W = 950, rowH = 42, padL = 170, padR = 230;
+    var H = PLAYERS.length * rowH + 38;
+
+    var lo = 0, hi = 0;
+    PLAYERS.forEach(function (pid) {
+      var mm = D.overall.consist[pid].match;
+      ["floor", "ceil"].forEach(function (k) {
+        lo = Math.min(lo, mm[k].lo, mm[k].v);
+        hi = Math.max(hi, mm[k].hi, mm[k].v);
+      });
+      lo = Math.min(lo, mm.mean.v); hi = Math.max(hi, mm.mean.v);
+    });
+    var pad = Math.max(0.25, (hi - lo) * 0.06);
+    lo -= pad; hi += pad;
+    var x = function (v) { return padL + ((v - lo) / (hi - lo)) * (W - padL - padR); };
+
+    var fig = el("div", "fig");
+    var ttl = el("p", "fig-title", D.dict.rwpa100.sh + " · one match at a time");
+    var tf = tierFlag("cons_floor");
+    if (tf) ttl.appendChild(tf);
+    var ib = infoButton(["cons_floor", "cons_ceil", "cons_dsd", "cons_carry"], "floor and ceiling");
+    if (ib) ttl.appendChild(ib);
+    fig.appendChild(ttl);
+
+    var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, role: "img" });
+    var t = svgEl("title", {});
+    t.textContent = "Match-level range of RWPA per 100 rounds for each player: a bar from floor " +
+      "to ceiling, a dot at the mean, and percentile whiskers on each endpoint.";
+    svg.appendChild(t);
+    svg.appendChild(svgEl("line", { class: "zero-line", x1: x(0), x2: x(0), y1: 4, y2: PLAYERS.length * rowH + 4 }));
+
+    PLAYERS.forEach(function (pid, i) {
+      var mm = D.overall.consist[pid].match;
+      var cy = 8 + i * rowH + rowH / 2 - 6;
+      var hue = pid === "m" ? "rng-m" : "rng-s";
+
+      ["floor", "ceil"].forEach(function (k) {
+        svg.appendChild(svgEl("line", { class: hue, x1: x(mm[k].lo), x2: x(mm[k].hi),
+          y1: cy, y2: cy, "stroke-width": 1, opacity: .5 }));
+      });
+      svg.appendChild(svgEl("line", { class: hue, x1: x(mm.floor.v), x2: x(mm.ceil.v),
+        y1: cy, y2: cy, "stroke-width": 5 }));
+      /* the mean sits ON its own bar, so it needs a panel-coloured ring to read
+         at all — same hue, same palette, just not invisible against itself */
+      svg.appendChild(svgEl("circle", { class: pid === "m" ? "dot-m" : "dot-s",
+        cx: x(mm.mean.v), cy: cy, r: 3.5,
+        stroke: "var(--panel-2)", "stroke-width": 1.5 }));
+
+      var lab = svgEl("text", { x: padL - 10, y: cy + 3.5, "text-anchor": "end" });
+      lab.textContent = SHORT[pid] === "MartinLutherKing" ? "Martin" : SHORT[pid];
+      lab.setAttribute("fill", "var(--" + (pid === "m" ? "martin" : "snorlax") + ")");
+      svg.appendChild(lab);
+
+      var r1 = svgEl("text", { x: W - padR + 10, y: cy });
+      r1.textContent = "downside " + mm.dsd.v.toFixed(2);
+      svg.appendChild(r1);
+      var r2 = svgEl("text", { x: W - padR + 10, y: cy + 12 });
+      r2.textContent = "carry " + fmtKey("cons_carry", mm.carry.v);
+      svg.appendChild(r2);
+    });
+
+    var ay = 8 + PLAYERS.length * rowH - 2;
+    svg.appendChild(svgEl("line", { class: "axis-line", x1: x(lo), x2: x(hi), y1: ay, y2: ay }));
+    var LAD = [1, 2, 5, 10, 20];
+    var st = LAD.filter(function (v) { return v >= (hi - lo) / 5; })[0] || 20;
+    for (var v = Math.ceil(lo / st) * st; v <= hi; v += st) {
+      svg.appendChild(svgEl("line", { class: "ref-tick", x1: x(v), x2: x(v), y1: ay, y2: ay + 4 }));
+      var lb = svgEl("text", { x: x(v), y: ay + 15, "text-anchor": "middle" });
+      lb.textContent = (v > 0 ? "+" : "") + v;
+      svg.appendChild(lb);
+    }
+    fig.appendChild(figScroll(svg, W));
+    return fig;
   }
 
   function miniTable(headers, rows) {
@@ -852,32 +1258,36 @@
     host.innerHTML = "";
     var o = D.overall;
 
+    /* c_no_layer_sum is blocking, ten words long, and the only thing standing
+       between this section and the worst available misread. It stays as literal
+       visible text; the full body is on its `?`. */
+    var sum = document.querySelector("[data-layer-sum]");
+    if (sum && !sum.querySelector(".info")) {
+      var sib = infoButton(["c_no_layer_sum"], D.meta.cav.c_no_layer_sum.t);
+      if (sib) sum.appendChild(sib);
+    }
+
     /* --- the pair --- */
-    var a = panel("Rounds where we were both doing something",
-      "Action-positive means the player's action RWPA was above zero that round. " +
-      D.meta.cav.c_mechanical.b);
-    a.appendChild(miniTable(
-      ["Action-positive", "Rounds", "Won", withFlags("Round win %", "wr")],
+    /* The wins column is dropped from both of these: it is round(wr × rounds)
+       and printing it a third time adds nothing. */
+    var a = panel("Rounds where we were both doing something", ["ctrl", "wr"], D.dict.ctrl.lbl);
+    a.appendChild(winRateFig("Round win rate by how many of us were action-positive",
       o.control.map(function (c) {
-        return [CTRL[c.cat] || c.cat, c.rounds, c.wins, fmtKey("wr", c.wr)];
+        return { lbl: CTRL[c.cat] || c.cat, rounds: c.rounds, wr: c.wr };
       })));
     host.appendChild(a);
 
-    var b = panel("Who took the opening duel", "Round win rate by which side drew first blood.");
-    b.appendChild(miniTable(
-      ["First blood", "Rounds", "Won", withFlags("Round win %", "wr")],
+    var b = panel("Who took the opening duel", ["wr", "c_role_volume"], D.dict.wr.lbl);
+    b.appendChild(winRateFig("Round win rate by who drew first blood",
       o.opening.map(function (c) {
-        var lbl = OPEN_SRC[c.src] || c.src;
-        var cell = c.rounds < D.meta.gate.min_elig_rounds_for_rate
-          ? withFlags(fmtKey("wr", c.wr), "wr", ["c_small_n"])
-          : fmtKey("wr", c.wr);
-        return [lbl, c.rounds, c.wins, cell];
+        return { lbl: OPEN_SRC[c.src] || c.src, rounds: c.rounds, wr: c.wr };
       })));
     host.appendChild(b);
 
-    var c = panel("Trading each other",
-      "A direct trade is a kill on the player who just killed your teammate, inside " +
-      (D.meta.trade_window_ms / 1000) + " seconds.");
+    /* The trade table stays a table: five heterogeneous columns, no shared
+       scale, nothing to chart. Its definition — with the real window and the
+       denominator the prose omitted — is on the heading's `?`. */
+    var c = panel("Trading each other", ["trade_link"], D.dict.trade_link.lbl);
     c.appendChild(miniTable(
       ["Direction", withFlags("Direct", "trade_link"), "Broad response", "Median gap", "Share of their traded deaths"],
       o.trade.map(function (t) {
@@ -891,15 +1301,8 @@
     host.appendChild(c);
 
     /* --- per player, still not a ranking --- */
-    var d = panel("Floor and ceiling", "Match-level distribution of RWPA per 100 rounds across the 17 matches.");
-    d.appendChild(miniTable(
-      ["", withFlags("Floor", "cons_floor"), withFlags("Ceiling", "cons_ceil"),
-        withFlags("Downside", "cons_dsd"), withFlags("Carry rate", "cons_carry")],
-      PLAYERS.map(function (pid) {
-        var m = o.consist[pid].match;
-        return [SHORT[pid], signed(m.floor.v, 2), signed(m.ceil.v, 2),
-          m.dsd.v.toFixed(2), fmtKey("cons_carry", m.carry.v)];
-      })));
+    var d = panel("Floor and ceiling");
+    d.appendChild(rangeFig());
     host.appendChild(d);
 
     /* The "Other model layers" row is gone. It carried match WPA, lobby-adjusted
@@ -913,25 +1316,99 @@
        stated, or it does not belong on the page. */
 
     /* --- the negative result, shown rather than dropped --- */
+    /* F7: the two status tokens and the four gate failures are one visual list
+       of six facts instead of a sentence with <code> embedded twice. The
+       message itself is one payload sentence and stays visible — a negative
+       result that only appears on hover is a negative result that was hidden. */
     var r = el("div", "layer rejected");
-    r.appendChild(el("h3", null, "Adjusted round impact — rejected"));
+    var rh = el("h3", null, "Adjusted round impact — rejected");
+    var rib = infoButton(["ari"], D.dict.ari.lbl);
+    if (rib) rh.appendChild(rib);
+    r.appendChild(rh);
     var rp = el("p", "note");
-    rp.innerHTML = "<strong>" + D.meta.tier.r.lbl + ".</strong> " + o.ari.msg +
-      " Status <code>" + o.ari.status + "</code>, pair verdict <code>" + o.ari.pair_status +
-      "</code>. No values are shown because none are identified. " + D.meta.cav.c_rejected.b;
+    rp.appendChild(el("strong", null, D.meta.tier.r.lbl + "."));
+    rp.appendChild(document.createTextNode(" " + o.ari.msg));
     r.appendChild(rp);
+
+    var chips = el("p", "chips");
+    [o.ari.status, o.ari.pair_status].concat(o.ari.gate_failures || []).forEach(function (tok) {
+      if (!tok) return;
+      chips.appendChild(el("code", "gate-chip", "✗ " + String(tok).replace(/_/g, " ")));
+    });
+    r.appendChild(chips);
     host.appendChild(r);
   }
 
+  /* ---------- F6 · evidence registry ---------- */
+  /* Provenance, not an estimand, so it carries no caveat and no sign colour:
+     the four classes step down through one neutral in fixed order of epistemic
+     standing, never sorted by count. */
+  var REG_CLASS = [
+    ["validated_predictive", 1], ["descriptive", .62],
+    ["exploratory", .38], ["rejected", 0],
+  ];
+
   function renderProvenance() {
     var f = document.querySelector("[data-provenance]");
-    f.innerHTML =
-      "Built from the immutable release <code>" + D.meta.release + "</code>, manifest SHA-256 <code>" +
-      D.meta.manifest_sha256 + "</code>, on " + D.meta.built_at.slice(0, 10) + ". " +
-      "Every number here is reproducible with <code>python3 -m valorant_impact.dashboard_data</code>. " +
-      "Of " + D.overall.registry.rows + " rows in the evidence registry, " +
-      D.overall.registry.interval_supported + " carry an interval and " +
-      D.overall.registry.player_facing_supported + " are player-facing and supported.";
+    f.innerHTML = "";
+    var line = el("p", "foot-line");
+    line.innerHTML =
+      "Release <code>" + D.meta.release + "</code> · SHA-256 <code>" +
+      D.meta.manifest_sha256.slice(0, 16) + "…</code> · " + D.meta.built_at.slice(0, 10) +
+      " · <code>python3 -m valorant_impact.dashboard_data</code>";
+    f.appendChild(line);
+
+    var reg = D.overall.registry;
+    if (!reg || !reg.rows) return;
+    var w = Math.max(320, Math.round(f.clientWidth || 900));
+    var h = 58, barY = 6, barH = 14;
+
+    var fig = el("div", "fig");
+    var svg = svgEl("svg", { viewBox: "0 0 " + w + " " + h, role: "img" });
+    var t = svgEl("title", {});
+    t.textContent = reg.rows + " rows in the evidence registry, " + reg.interval_supported +
+      " carrying an interval and " + reg.player_facing_supported + " player-facing and supported.";
+    svg.appendChild(t);
+    svg.appendChild(hatchDefs("reg-hatch"));
+
+    var x = 0;
+    REG_CLASS.forEach(function (c, i) {
+      var n = (reg.by_class && reg.by_class[c[0]]) || 0;
+      if (!n) return;
+      var wd = (n / reg.rows) * w;
+      svg.appendChild(svgEl("rect", { x: x, y: barY, width: Math.max(1, wd), height: barH,
+        fill: c[1] ? "var(--muted)" : "var(--line-2)", opacity: c[1] || 1 }));
+      if (!c[1]) {
+        svg.appendChild(svgEl("rect", { x: x, y: barY, width: Math.max(1, wd), height: barH,
+          fill: "url(#reg-hatch)", opacity: .85 }));
+      }
+      if (i) svg.appendChild(svgEl("line", { class: "seg", x1: x, x2: x, y1: barY, y2: barY + barH }));
+      x += wd;
+    });
+
+    /* Both marks land inside the first segment, a few percent apart, so their
+       labels get a line each rather than colliding at the left edge. The tick
+       drop grows with the row so each label is unambiguously joined to its own
+       mark. */
+    [[reg.interval_supported, "carry an interval"],
+      [reg.player_facing_supported, "player-facing and supported"]].forEach(function (mark, i) {
+      var tx = (mark[0] / reg.rows) * w;
+      var ly = barY + barH + 14 + i * 13;
+      svg.appendChild(svgEl("line", { class: "ref-tick", x1: tx, x2: tx, y1: barY - 4, y2: ly - 8 }));
+      var lb = svgEl("text", { class: "val", x: tx + 4, y: ly });
+      lb.textContent = mark[0] + " " + mark[1];
+      svg.appendChild(lb);
+    });
+    fig.appendChild(svg);
+
+    var legend = el("p", "walk-legend");
+    REG_CLASS.forEach(function (c) {
+      var n = (reg.by_class && reg.by_class[c[0]]) || 0;
+      if (!n) return;
+      legend.appendChild(swatchSpan("block reg-" + c[0], n + " " + c[0].replace(/_/g, " ")));
+    });
+    fig.appendChild(legend);
+    f.appendChild(fig);
   }
 
   /* ============================ MATCH VIEW ============================ */
@@ -962,25 +1439,14 @@
     facts.appendChild(el("span", null, m.o === "W" ? "Win" : m.o === "L" ? "Loss" : "Draw"));
     facts.appendChild(el("span", null, m.rn + " rounds"));
     facts.appendChild(el("span", null, m.el + " measured"));
+    /* A round scored as a four-versus-five is a fact about the lobby, so it
+       goes in the fact row beside the two round counts — the paragraph that
+       used to call these rounds "not measured" would now be actively false. */
+    if (m.dg > 0) facts.appendChild(el("span", null, m.dg + " as 4v5"));
     if (m.dur) facts.appendChild(el("span", null, fmtSpec({ kind: "duration_ms" }, m.dur)));
     score.appendChild(facts);
     head.appendChild(score);
     host.appendChild(head);
-
-    if (m.el < m.rn) {
-      var warn = el("p", "note");
-      /* who was inactive comes from the payload's own legend — never from the
-         anonymised puuid, which must not reach the page */
-      var xw = {};
-      m.rs.forEach(function (r) { if (!r.el) xw[r.xw] = (xw[r.xw] || 0) + 1; });
-      var who = Object.keys(xw).map(function (k) {
-        return xw[k] + " with " + (D.meta.xw[k] || k) + " inactive";
-      }).join(", ");
-      warn.innerHTML = "<strong>" + (m.rn - m.el) + " of " + m.rn +
-        " rounds are not measured</strong> — " + who +
-        ". They still appear below with their box score, and no RWPA.";
-      host.appendChild(warn);
-    }
 
     /* per-player summary */
     var cards = el("div", "verdict");
@@ -1018,30 +1484,22 @@
     ttl.textContent = "Round-by-round RWPA. " + SHORT.m + " above the axis, " + SHORT.s + " below.";
     fig.appendChild(ttl);
     strip.appendChild(fig);
+    /* Marks only. Each player's zero line is drawn and labelled, and "click to
+       open" is a cursor:pointer affordance the sentence was duplicating. */
     var legend = el("p", "walk-legend");
-    legend.innerHTML =
-      '<span><i class="swatch m"></i>' + SHORT.m + "</span>" +
-      '<span><i class="swatch s"></i>' + SHORT.s + "</span>" +
-      '<span class="dim">Each player has their own zero line. Bars below it lost the team ' +
-      "probability. Hatched columns were not measured. Click a column to open that round.</span>";
+    legend.appendChild(swatchSpan("m", SHORT.m));
+    legend.appendChild(swatchSpan("s", SHORT.s));
+    if (m.rs.some(function (r) { return !r.el; })) {
+      legend.appendChild(swatchSpan("hatch", "no scorable endpoint"));
+    }
+    if (m.rs.some(isDegraded)) legend.appendChild(swatchSpan("tick", "scored 4v5"));
     strip.appendChild(legend);
     host.appendChild(strip);
 
     /* round ledger */
     var sh = el("div", "section-head");
     sh.appendChild(el("h2", null, "Rounds"));
-    sh.appendChild(el("p", "note", "Select a round for the full credit breakdown."));
     host.appendChild(sh);
-
-    /* Putting both players' RWPA side by side on a single round is the one place
-       this page could quietly become a scoreboard. A single round is n=1 on a
-       quantity whose 341-round interval already spans zero, so the columns are
-       adjacent, never adjudicated — no highlight, no arrow, no winner. Say so
-       once, in the release's own words, right above the table. */
-    var noRank = el("p", "note");
-    noRank.textContent = "Columns sit side by side; a single round is one observation on a " +
-      "quantity whose 341-round interval already spans zero.";
-    host.appendChild(noRank);
 
     var wrap = el("div", "table-wrap");
     var table = el("table");
@@ -1114,9 +1572,15 @@
     var thead = el("thead");
     var grp = el("tr", "grouprow");
     grp.appendChild(spanTh("", 6, "l"));
+    /* Both players' RWPA side by side on a single round is the one place this
+       page could quietly become a scoreboard. dict.rw_r ends by saying this
+       licenses no comparison between the two on any single round, so it sits on
+       each of the two column groups where the temptation is. */
     PLAYERS.forEach(function (pid) {
       var th = el("th", "g-" + pid, SHORT[pid]);
       th.colSpan = 3;
+      var ib = infoButton(["rw_r", "c_no_rank"], D.dict.rw_r.lbl);
+      if (ib) th.appendChild(ib);
       grp.appendChild(th);
     });
     thead.appendChild(grp);
@@ -1136,7 +1600,12 @@
       tr.setAttribute("tabindex", "0");
 
       var nCell = el("td", null);
-      nCell.textContent = r.n + (r.pi ? " ·P" : "") + (r.ot ? " ·OT" : "");
+      nCell.appendChild(el("span", "chev", "›"));
+      nCell.appendChild(document.createTextNode(
+        r.n + (r.pi ? " ·P" : "") + (r.ot ? " ·OT" : "")));
+      /* A degraded round is scored. It gets a provenance mark alongside the
+         pistol and overtime markers, never the not-measured treatment. */
+      if (isDegraded(r)) nCell.appendChild(el("span", "dim", " ·4v5"));
       tr.appendChild(nCell);
 
       var side = el("td", "l");
@@ -1191,7 +1660,6 @@
       tbody.appendChild(tr);
     });
     table.appendChild(tbody);
-    syncStickyOffset(table);
   }
 
   /* ---------- the round sheet ---------- */
@@ -1204,36 +1672,15 @@
      line N on the right. The panel was not hard to compare — it was not
      comparable. Everything else here is secondary to that rule. */
 
-  function sheetRow(cls, label, dictKey, cells) {
+  function sheetRow(cls, label, src, cells) {
     var tr = el("tr", cls || null);
     var td = el("td", "metric");
     td.appendChild(el("span", null, label));
-    if (dictKey && D.dict[dictKey]) td.appendChild(infoButton(dictKey));
+    var ib = src ? infoButton(src) : null;
+    if (ib) td.appendChild(ib);
     tr.appendChild(td);
     cells.forEach(function (c) { tr.appendChild(c); });
     return tr;
-  }
-
-  /* A real button, not a title= attribute: native tooltips do not exist on
-     touch and never appear on keyboard focus, which hid ~19 definitions per
-     round on a page whose stated point is shipping the dictionary with the
-     numbers. */
-  function infoButton(dictKey) {
-    var meta = D.dict[dictKey];
-    var b = el("button", "info", "?");
-    b.type = "button";
-    b.setAttribute("aria-expanded", "false");
-    b.setAttribute("aria-label", "What is " + meta.lbl + "?");
-    b.addEventListener("click", function (ev) {
-      ev.stopPropagation();
-      var open = b.getAttribute("aria-expanded") === "true";
-      b.setAttribute("aria-expanded", open ? "false" : "true");
-      var cell = b.parentNode;
-      var existing = cell.querySelector(".def");
-      if (existing) { existing.remove(); return; }
-      cell.appendChild(el("p", "def", meta.lbl + " — " + meta.def));
-    });
-    return b;
   }
 
   function valueCell(v, opts) {
@@ -1319,7 +1766,14 @@
       if (anyNonZero(r, "df")) tb.appendChild(sheetRow(null, "Defuse credit", "df_r", PLAYERS.map(sgn("df"))));
       tb.appendChild(sheetRow("rule-sum", "Action", "ra_r", PLAYERS.map(sgn("ra"))));
       tb.appendChild(sheetRow(null, "Clock share", "rc_r", PLAYERS.map(sgn("rc"))));
-      tb.appendChild(sheetRow("rule-total total", "Round RWPA", "rw_r", PLAYERS.map(sgn("rw"))));
+      /* The precision footnote lives here, where the 0.0001 discrepancy between
+         a component and its own subtotal is actually noticed, rather than as a
+         four-line footer under every open round. */
+      var rwSrc = ["rw_r", { lbl: "Precision", body: D.meta.precision.note }];
+      if (r.dr && D.meta.xr[r.dr]) {
+        rwSrc.push({ lbl: "Scored four-versus-five", body: D.meta.xr[r.dr] });
+      }
+      tb.appendChild(sheetRow("rule-total total", "Round RWPA", rwSrc, PLAYERS.map(sgn("rw"))));
       if (PLAYERS.some(function (pid) { return r.p[pid].oos; })) {
         tb.appendChild(sheetRow("aside", "Out of support — not in the total", "oos_r",
           PLAYERS.map(function (pid) {
@@ -1332,9 +1786,13 @@
       var tr = el("tr");
       var td = el("td", "notmeasured");
       td.colSpan = 3;
-      td.innerHTML = "— <b>" + (r.xt || "Round not measured.") + "</b> " +
-        D.meta.cav.c_not_measured.b + " Gate <code>" + r.xr + "</code>: " +
-        (D.meta.xr[r.xr] || r.xr) + ".";
+      /* The em dash and the payload's own sentence naming the actual cause stay
+         visible; the boundary and the gate-token decode go behind the `?`. */
+      td.appendChild(document.createTextNode("— "));
+      td.appendChild(el("b", null, r.xt || "Round not measured."));
+      var nib = infoButton(["r_xt", "c_not_measured",
+        { lbl: "Gate " + r.xr, body: D.meta.xr[r.xr] || r.xr }], "this unscored round");
+      if (nib) td.appendChild(nib);
       tr.appendChild(td);
       tb.appendChild(tr);
     }
@@ -1456,20 +1914,11 @@
     var meta = el("p", "sheet-meta");
     meta.textContent = SIDE[r.sd] + " · " + (r.w ? "won" : "lost") + " " +
       scoreAfter(r).join("–") + " · " + code("ec", r.ec).toLowerCase() +
-      (r.pi ? " · pistol round" : "") + (r.ot ? " · overtime" : "");
+      (r.pi ? " · pistol round" : "") + (r.ot ? " · overtime" : "") +
+      (isDegraded(r) ? " · scored four-versus-five" : "");
     td.appendChild(meta);
 
-    var built = buildSheet(m, r);
-    td.appendChild(built.table);
-
-    if (built.measured) {
-      var foot = el("p", "sheet-foot");
-      foot.textContent = "Each credit is stored to four decimals, so a component can differ from " +
-        "its own subtotal by 0.0001 — true of the four credits against Action on 66 of 682 " +
-        "player-rounds, and of Action plus clock against the round total on 144. Match and cohort " +
-        "totals come from the payload, never from re-summing these.";
-      td.appendChild(foot);
-    }
+    td.appendChild(buildSheet(m, r).table);
     host.scrollIntoView({ block: "nearest", behavior: prefersReduced() ? "auto" : "smooth" });
   }
 
@@ -1509,12 +1958,7 @@
     var axisY = { m: padT + panelH / 2, s: padT + panelH + 10 + panelH / 2 };
     var scale = function (v) { return (Math.abs(v) / maxAbs) * (panelH / 2 - 3); };
 
-    var defs = svgEl("defs", {});
-    var pat = svgEl("pattern", { id: "notmeasured", width: 5, height: 5,
-      patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" });
-    pat.appendChild(svgEl("line", { x1: 0, y1: 0, x2: 0, y2: 5, stroke: "var(--line)", "stroke-width": 2.4 }));
-    defs.appendChild(pat);
-    fig.appendChild(defs);
+    fig.appendChild(hatchDefs("notmeasured"));
 
     var g = svgEl("g", {});
 
@@ -1533,6 +1977,15 @@
       if (!r.el) {
         col.appendChild(svgEl("rect", { x: cx + colW * 0.14, y: padT,
           width: colW * 0.72, height: h - padT - padB, fill: "url(#notmeasured)", opacity: .8 }));
+      }
+      /* A degraded round is drawn normally — full opacity, correct sign colour,
+         nothing greyed — and marked by a 2px tick under the column baseline.
+         The bar is the value; the tick is provenance. */
+      if (isDegraded(r)) {
+        PLAYERS.forEach(function (pid) {
+          col.appendChild(svgEl("rect", { class: "strip-degraded",
+            x: cx + colW * 0.2, y: axisY[pid] + 2, width: Math.max(1.5, colW * 0.6), height: 2 }));
+        });
       }
       PLAYERS.forEach(function (pid) {
         var pr = r.p[pid];
@@ -1596,6 +2049,7 @@
     currentMatch = null;
     document.title = "RWPA · MartinLutherKing & SN0RLAX";
     renderWalk();
+    renderDisposition();
   }
 
   document.querySelector("[data-back]").addEventListener("click", function () { location.hash = "#/"; });
@@ -1608,7 +2062,7 @@
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function () {
       if (currentMatch) renderStrip(currentMatch);
-      else renderWalk();
+      else { renderWalk(); renderDisposition(); renderProvenance(); }
     }, 120);
   });
 
